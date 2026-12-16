@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latihan SKD CPNS</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 16px; line-height: 1.5; }
+  button { font: inherit; padding: 10px 16px; margin: 4px 0; cursor: pointer; }
+  label { display: block; border: 1px solid #ccc; border-radius: 8px; padding: 10px; margin: 8px 0; }
+  .bar { display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<h1>Latihan SKD CPNS</h1>
+<div id="app"></div>
+<script src="soal.js"></script>
+<script>
+const app = document.getElementById("app");
+const AMBANG = { TWK: [65, 150], TIU: [80, 175], TKP: [166, 225] };
+let soal, pilihan, urutan, no, sisa, timer, selesaiPada;
+const DURASI_PER_SOAL = 100 * 60 / 110; // detik per soal: 100 menit untuk 110 soal
+
+function el(tag, teks, induk = app) {
+  const e = document.createElement(tag);
+  if (teks !== undefined) e.textContent = teks;
+  induk.appendChild(e);
+  return e;
+}
+const acak = a => a.map(x => [Math.random(), x]).sort((p, q) => p[0] - q[0]).map(p => p[1]);
+
+function beranda() {
+  app.textContent = "";
+  el("p", BANK_SOAL.length + " soal tersedia.");
+  el("button", "Mulai").onclick = mulai;
+  try {
+    const r = localStorage.getItem("skor-terakhir");
+    if (r) el("p", "Skor terakhir: " + r);
+  } catch (e) {}
+}
+
+function mulai() {
+  soal = ["TWK", "TIU", "TKP"].flatMap(k => acak(BANK_SOAL.filter(s => s.kategori === k)));
+  if (soal.length === 0) {
+    app.textContent = "";
+    el("p", "Belum ada soal di soal.js. Tambahkan dulu sebelum mulai.");
+    el("button", "Kembali").onclick = beranda;
+    return;
+  }
+  urutan = soal.map(s => acak(s.opsi.map((_, i) => i)));
+  pilihan = soal.map(() => null);
+  no = 0;
+  clearInterval(timer);
+  selesaiPada = Date.now() + Math.round(soal.length * DURASI_PER_SOAL) * 1000;
+  sisa = hitungSisa();
+  timer = setInterval(hitung, 1000);
+  tampil();
+}
+
+function hitungSisa() {
+  return Math.max(0, Math.ceil((selesaiPada - Date.now()) / 1000));
+}
+
+function hitung() {
+  sisa = hitungSisa();
+  const j = document.getElementById("jam");
+  if (j) j.textContent = format(sisa);
+  if (sisa === 0) selesai();
+}
+
+const format = d => Math.floor(d / 60) + ":" + String(d % 60).padStart(2, "0");
+
+function tampil() {
+  app.textContent = "";
+  sisa = hitungSisa();
+  const s = soal[no];
+  const bar = el("div"); bar.className = "bar";
+  el("strong", `${s.kategori} · Soal ${no + 1}/${soal.length}`, bar);
+  el("span", format(sisa), bar).id = "jam";
+  el("p", s.soal);
+  urutan[no].forEach(i => {
+    const l = el("label");
+    const r = el("input", undefined, l);
+    r.type = "radio"; r.name = "o"; r.checked = pilihan[no] === i;
+    r.onchange = () => pilihan[no] = i;
+    l.append(" " + s.opsi[i]);
+  });
+  if (no > 0) el("button", "Sebelumnya").onclick = () => { no--; tampil(); };
+  if (no < soal.length - 1) el("button", "Berikutnya").onclick = () => { no++; tampil(); };
+  el("button", "Selesai").onclick = () => {
+    const kosong = pilihan.filter(p => p === null).length;
+    const pesan = kosong
+      ? `Masih ada ${kosong} soal yang belum dijawab. Tetap akhiri latihan?`
+      : "Akhiri latihan?";
+    if (confirm(pesan)) selesai();
+  };
+}
+
+function nilaiMaks(s) {
+  return s.poin ? Math.max(...s.poin) : 5;
+}
+
+function nilaiJawaban(s, pilih) {
+  if (pilih === null || pilih === undefined) return 0;
+  if (s.poin) {
+    const p = s.poin[pilih];
+    return typeof p === "number" && isFinite(p) ? p : 0;
+  }
+  return pilih === s.jawaban ? 5 : 0;
+}
+
+const persen = n => String(Math.round(n * 10) / 10).replace(".", ",") + "%";
+
+// Opsi terbaik: TWK/TIU hanya satu, TKP bisa lebih dari satu bila poin tertinggi sama.
+function opsiTerbaik(s) {
+  if (!s.poin) return [s.opsi[s.jawaban] || "(tidak ada)"];
+  const tertinggi = Math.max(...s.poin);
+  const hasil = s.opsi.filter((_, i) => s.poin[i] === tertinggi);
+  return hasil.length ? hasil : ["(tidak ada)"];
+}
+
+function selesai() {
+  clearInterval(timer);
+  app.textContent = "";
+  el("h2", "Hasil");
+  const ringkas = [];
+  for (const k in AMBANG) {
+    let skor = 0, maks = 0;
+    soal.forEach((s, i) => {
+      if (s.kategori !== k) return;
+      maks += nilaiMaks(s);
+      skor += nilaiJawaban(s, pilihan[i]);
+    });
+    if (!maks) continue;
+    const [batas, penuh] = AMBANG[k];
+    const capai = skor / maks * 100;
+    const ambang = batas / penuh * 100;
+    const lulus = skor * penuh >= batas * maks; // bandingkan tanpa pembulatan
+    const teksAmbang = maks === penuh ? `${batas}/${penuh}` : persen(ambang);
+    el("p", `${k}: ${skor}/${maks} (${persen(capai)}) — ambang ${teksAmbang} ${lulus ? "✅" : "❌"}`);
+    ringkas.push(`${k} ${skor}/${maks} (${persen(capai)})`);
+  }
+  try { localStorage.setItem("skor-terakhir", ringkas.join(", ")); } catch (e) {}
+  el("h2", "Pembahasan");
+  soal.forEach((s, i) => {
+    const pilih = pilihan[i];
+    const dapat = nilaiJawaban(s, pilih);
+    const maks = nilaiMaks(s);
+    const kosong = pilih === null || pilih === undefined;
+    const ikon = kosong ? "⏭" : dapat === maks ? "✅" : dapat > 0 ? "◐" : "❌";
+    const status = kosong ? "tidak dijawab" : dapat === maks ? "benar" : dapat > 0 ? "sebagian" : "salah";
+    el("p", `${i + 1}. ${ikon} ${s.kategori} · skor ${dapat}/${maks} (${status})`);
+    el("p", s.soal);
+    el("p", "Jawabanmu: " + (kosong ? "(kosong)" : s.opsi[pilih] || "(tidak valid)"));
+    el("p", `Terbaik: ${opsiTerbaik(s).join(" / ")}. ${s.bahas}`);
+  });
+  el("button", "Ulangi").onclick = beranda;
+}
+
+beranda();
+</script>
+</body>
+</html>

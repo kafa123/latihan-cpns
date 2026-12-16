@@ -1,0 +1,21 @@
+# Berkas sistem operasi
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+
+# Berkas sementara
+*.log
+*.tmp
+*.bak
+~$*
+
+# Folder alat bantu, kalau nanti ditambah
+node_modules/
+
+# Catatan lokal
+AGENTS.md
