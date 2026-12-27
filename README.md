@@ -17,9 +17,11 @@ js/timer.js         perhitungan sisa waktu (timestamp absolut)
 js/questions.js     validasi + normalisasi bank soal, pengacakan Fisher-Yates
 js/scoring.js       mesin penilaian murni (tanpa DOM)
 js/session.js       simpan/muat sesi ujian aktif (localStorage berversi)
-js/app.js           UI dan alur ujian
+js/bank.js          gabungan bank bawaan + tambahan, validasi impor/ekspor
+js/app.js           UI: beranda, ujian, hasil, kelola bank soal
 tests/scoring.test.js  uji penilaian, timer, validasi soal
 tests/session.test.js  uji penyimpanan sesi
+tests/bank.test.js     uji bank soal, impor, ekspor, duplikat
 ```
 
 Semua script berupa script klasik (bukan ES module) supaya tetap jalan saat `index.html` dibuka lewat `file://`.
@@ -35,16 +37,33 @@ Durasi ujian dihitung proporsional: `jumlah soal × (totalDetik / acuanSoal)`.
 TWK/TIU: `{ kategori, soal, opsi, jawaban, bahas }` — `jawaban` = indeks opsi benar (mulai 0).
 TKP: `{ kategori, soal, opsi, poin, bahas }` — `poin` = array angka 1–5 sepanjang `opsi`.
 
-Saat aplikasi dimuat, `js/questions.js` memvalidasi setiap soal (kategori dikenal, opsi minimal 2, `poin` 1–5 dengan panjang sama, `jawaban` dalam jangkauan, `bahas` terisi). Soal yang tidak valid dilewati dan alasannya ditampilkan di beranda. ID internal (`TWK-001`, dst.) dibuat otomatis dan tidak ditulis balik ke `soal.js`.
+Field opsional (boleh ada di `soal.js` maupun soal tambahan): `id`, `topik`, `subtopik`, `tingkat` (`"mudah"` / `"sedang"` / `"sulit"`), `sumber`, `dibuat`, `diubah`.
+
+Saat aplikasi dimuat, `js/questions.js` memvalidasi setiap soal (kategori dikenal, opsi minimal 2, `poin` 1–5 dengan panjang sama, `jawaban` dalam jangkauan, `bahas` terisi, metadata valid). Soal yang tidak valid dilewati dan alasannya ditampilkan di beranda. ID bawaan (`TWK-001`, dst.) dibuat otomatis dan tidak ditulis balik ke `soal.js`.
+
+## Kelola bank soal, impor, ekspor
+
+Lewat tombol **Kelola soal** di beranda:
+
+- **Tambah soal**: form 5 opsi (A–E), jawaban benar (TWK/TIU) atau poin 1–5 per opsi (TKP), plus topik/subtopik/tingkat/sumber/pembahasan. ID kosong = dibuat otomatis (`TWK-004`, dst.).
+- **Ubah / Hapus**: soal bawaan tidak diubah di `soal.js`; hasil ubah disimpan sebagai *ubah bawaan* di `localStorage` (`skd-soal-tambahan`, versi 1, bertipe `{ versi, soal }`). Menghapusnya mengembalikan soal bawaan asli.
+- **Ekspor**: mengunduh `bank-soal-skd.json` berisi seluruh bank aktif:
+  ```json
+  { "format": "skd-bank", "versi": 1, "dieksporPada": "ISO-8601", "soal": [ ... ] }
+  ```
+- **Impor**: memilih file JSON dengan format di atas. Semua soal divalidasi; file ditolak seluruhnya jika ada satu saja soal rusak, `id` kosong, `id` ganda dalam file, atau (mode gabung) `id` bentrok dengan bank sekarang. Dua mode:
+  - *Gabung*: menambah ke bank tambahan; ID yang sudah dipakai ditolak.
+  - *Ganti*: mengganti seluruh bank tambahan dengan isi file; soal bawaan ber-ID sama akan tertimpa. Ekspor lalu impor mode ganti memulihkan bank aktif seperti semula.
 
 ## Tes
 
 ```
 node tests/scoring.test.js
 node tests/session.test.js
+node tests/bank.test.js
 ```
 
-`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal.
+`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan.
 
 ## Fitur saat ini
 
@@ -56,11 +75,15 @@ node tests/session.test.js
 - **Sesi ujian persisten**: jawaban, soal ragu, posisi nomor, dan batas waktu disimpan di `localStorage` (`skd-sesi-aktif`). Refresh melanjutkan sesi; jika waktu sudah habis saat halaman ditutup, hasil langsung dihitung dan ditandai "Waktu habis".
 - Hasil per kategori + ringkasan jumlah dijawab/ragu + pembahasan status benar/salah/sebagian/kosong.
 - Skor terakhir disimpan di `localStorage` (`skor-terakhir`).
+- Kelola bank soal: daftar soal + asal (bawaan/tambahan/ubah bawaan), tambah/ubah/hapus, impor/ekspor JSON tervalidasi.
 
 ## Keterbatasan / belum ada
 
 - Belum ada mode latihan terpisah, riwayat, analitik, jurnal kesalahan.
-- Belum ada import/export soal dengan validasi, dan belum memakai IndexedDB.
+- Belum memakai IndexedDB; bank tambahan dan sesi masih di `localStorage` (per browser/per perangkat, tidak tersinkron).
+- Form tambah/ubah memakai 5 opsi (A–E); impor JSON mendukung jumlah opsi ≥ 2.
+- Impor bersifat semua-atau-tidak-sama-sekali: satu soal rusak/duplikat menolak seluruh file.
 - Belum ada Service Worker; aplikasi tetap jalan offline karena semua aset lokal (tanpa jaringan), tetapi belum ada cache/update terkelola.
 - Bank soal bawaan baru 8 soal contoh.
 - Sesi tersimpan hanya satu (ujian aktif terakhir); membuka tab lain dengan sesi yang sama akan saling menimpa saat menyimpan.
+- Sesi ujian yang memakai soal tambahan akan diabaikan jika soal tambahan itu dihapus sebelum sesi selesai.

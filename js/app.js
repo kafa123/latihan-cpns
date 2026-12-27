@@ -1,4 +1,5 @@
-// Lapisan UI dan alur ujian. Logika penilaian dan data ada di modul SKD.*.
+// Lapisan UI: beranda, ujian, hasil, dan pengelolaan bank soal.
+// Logika data, penilaian, timer, sesi, dan bank ada di modul SKD.*.
 (function () {
   "use strict";
   const SKD = window.SKD;
@@ -7,10 +8,14 @@
   const { persen, nilaiMaks, nilaiJawaban, opsiTerbaik, hitungHasil, ringkasKeTeks } = SKD.scoring;
   const { durasiTotalDetik, hitungSisa, format } = SKD.timer;
   const sesi = SKD.session;
+  const bankMod = SKD.bank;
 
   const app = document.getElementById("app");
-  const hasilBank = normalisasiBank(typeof BANK_SOAL !== "undefined" ? BANK_SOAL : [], cfg.kategori);
-  const bank = hasilBank.daftar;
+  const hasilSeed = normalisasiBank(typeof BANK_SOAL !== "undefined" ? BANK_SOAL : [], cfg.kategori);
+  const seed = hasilSeed.daftar;
+  let custom = [];
+  let bank = seed.slice();
+  let galatBank = "";
 
   let soal, pilihan, urutan, ragu, no, sisa, timer, selesaiPada, konfigurasi;
   let pesanBeranda = "";
@@ -26,31 +31,60 @@
     return `Konfigurasi: ${k.status} (versi ${k.versi}) — ${k.catatan}`;
   }
 
+  function muatUlangBank() {
+    galatBank = "";
+    const h = bankMod.muatTambahan();
+    if (h.galat) galatBank = h.galat;
+    if (h.daftar.length) {
+      const v = bankMod.validasiSoalImpor(h.daftar, cfg.kategori);
+      if (v.ok) custom = v.soal;
+      else {
+        custom = [];
+        galatBank = "Data soal tambahan tidak valid dan diabaikan: " + v.galat[0];
+      }
+    } else {
+      custom = [];
+    }
+    bank = bankMod.gabung(seed, custom);
+  }
+
+  // ---------- Beranda ----------
+
   function beranda() {
     app.textContent = "";
-    el("p", bank.length + " soal tersedia.");
+    const hitung = {};
+    cfg.kategori.forEach(k => hitung[k] = 0);
+    bank.forEach(s => hitung[s.kategori] = (hitung[s.kategori] || 0) + 1);
+    el("p", `${bank.length} soal tersedia (${cfg.kategori.map(k => `${k} ${hitung[k]}`).join(", ")}).`);
     if (pesanBeranda) {
       el("p", pesanBeranda).className = "catatan";
       pesanBeranda = "";
     }
-    if (hasilBank.masalah.length) {
-      const rinci = hasilBank.masalah.map(m => `soal ke-${m.indeks + 1} (${m.alasan})`).join("; ");
-      el("p", `${hasilBank.masalah.length} soal dilewati karena format tidak valid: ${rinci}`);
+    if (galatBank) {
+      el("p", galatBank).className = "galat";
+      galatBank = "";
+    }
+    if (hasilSeed.masalah.length) {
+      const rinci = hasilSeed.masalah.map(m => `soal ke-${m.indeks + 1} (${m.alasan})`).join("; ");
+      el("p", `${hasilSeed.masalah.length} soal bawaan dilewati karena format tidak valid: ${rinci}`);
     }
     el("p", infoKonfigurasi(cfg)).className = "catatan";
     el("button", "Mulai").onclick = mulai;
+    el("button", "Kelola soal").onclick = () => kelolaSoal();
     try {
       const r = localStorage.getItem("skor-terakhir");
       if (r) el("p", "Skor terakhir: " + r);
     } catch (e) {}
   }
 
+  // ---------- Ujian ----------
+
   function mulai() {
     konfigurasi = JSON.parse(JSON.stringify(cfg));
     soal = konfigurasi.kategori.flatMap(k => acak(bank.filter(s => s.kategori === k)));
     if (soal.length === 0) {
       app.textContent = "";
-      el("p", "Belum ada soal di soal.js. Tambahkan dulu sebelum mulai.");
+      el("p", "Belum ada soal. Tambahkan lewat menu Kelola soal.");
       el("button", "Kembali").onclick = beranda;
       return;
     }
@@ -237,5 +271,322 @@
     return true;
   }
 
+  // ---------- Kelola bank soal ----------
+
+  function buatSelect(opsi, nilai) {
+    const s = document.createElement("select");
+    opsi.forEach(([val, teks]) => {
+      const o = document.createElement("option");
+      o.value = val;
+      o.textContent = teks;
+      if (val === nilai) o.selected = true;
+      s.appendChild(o);
+    });
+    return s;
+  }
+
+  function buatInput(type, nilai, placeholder) {
+    const i = document.createElement("input");
+    i.type = type;
+    i.value = nilai === undefined || nilai === null ? "" : nilai;
+    if (placeholder) i.placeholder = placeholder;
+    return i;
+  }
+
+  function buatTextarea(nilai, rows = 3) {
+    const t = document.createElement("textarea");
+    t.rows = rows;
+    t.value = nilai || "";
+    return t;
+  }
+
+  function bungkusLabel(induk, teks, kontrol) {
+    const l = document.createElement("label");
+    const s = document.createElement("span");
+    s.textContent = teks;
+    l.appendChild(s);
+    l.appendChild(kontrol);
+    induk.appendChild(l);
+    return kontrol;
+  }
+
+  function kelolaSoal(info) {
+    app.textContent = "";
+    el("h2", "Kelola bank soal");
+    if (info && info.sukses) el("p", info.sukses).className = "info";
+    if (info && info.galat) {
+      el("p", "Operasi ditolak:").className = "galat";
+      (Array.isArray(info.galat) ? info.galat : [info.galat]).forEach(g => {
+        el("p", "- " + g).className = "galat";
+      });
+    }
+    el("p", `${bank.length} soal aktif (${seed.length} bawaan, ${custom.length} tambahan).`);
+
+    const navAtas = el("div");
+    navAtas.className = "aksi";
+    el("button", "Tambah soal", navAtas).onclick = () => formSoal(null);
+    el("button", "Kembali", navAtas).onclick = beranda;
+
+    el("h3", "Impor / ekspor");
+    el("p", "File JSON format skd-bank versi 1 memuat seluruh bank aktif. " +
+      "Mode gabung menolak ID yang sudah dipakai; mode ganti mengganti seluruh bank tambahan.").className = "catatan";
+
+    const mode = el("div");
+    const opsiMode = [
+      ["gabung", "Gabung (tolak jika ID bentrok dengan bank sekarang)"],
+      ["ganti", "Ganti bank tambahan (soal bawaan ber-ID sama akan tertimpa)"]
+    ];
+    const radios = opsiMode.map(([nilai, teks]) => {
+      const l = document.createElement("label");
+      l.className = "pilihan";
+      const r = document.createElement("input");
+      r.type = "radio";
+      r.name = "mode-impor";
+      r.value = nilai;
+      r.checked = nilai === "gabung";
+      l.append(r, " " + teks);
+      mode.appendChild(l);
+      return r;
+    });
+
+    const aksiImpor = el("div");
+    aksiImpor.className = "aksi";
+    el("button", "Ekspor bank (JSON)", aksiImpor).onclick = eksporBank;
+    const labelFile = document.createElement("label");
+    labelFile.className = "unggah";
+    labelFile.append("Impor dari file JSON: ");
+    const inputFile = document.createElement("input");
+    inputFile.type = "file";
+    inputFile.accept = ".json,application/json";
+    labelFile.appendChild(inputFile);
+    aksiImpor.appendChild(labelFile);
+    inputFile.onchange = () => {
+      const file = inputFile.files && inputFile.files[0];
+      if (!file) return;
+      const modeDipilih = radios.find(r => r.checked).value;
+      bacaFile(file, teks => {
+        if (teks === null) kelolaSoal({ galat: ["File tidak dapat dibaca."] });
+        else prosesImpor(teks, modeDipilih);
+      });
+    };
+
+    el("h3", "Daftar soal");
+    const idCustom = new Set(custom.map(s => s.id));
+    const idSeed = new Set(seed.map(s => s.id));
+    bank.forEach(q => {
+      const asal = idCustom.has(q.id)
+        ? (idSeed.has(q.id) ? "ubah bawaan" : "tambahan")
+        : "bawaan";
+      const detail = [q.id, q.kategori];
+      if (q.topik) detail.push(q.topik);
+      if (q.subtopik) detail.push(q.subtopik);
+      if (q.tingkat) detail.push(q.tingkat);
+      detail.push(asal);
+      el("p", detail.join(" · ")).className = "catatan";
+      el("p", q.soal.length > 100 ? q.soal.slice(0, 100) + "…" : q.soal);
+      const aksi = el("div");
+      aksi.className = "aksi";
+      el("button", "Ubah", aksi).onclick = () => formSoal(q);
+      if (idCustom.has(q.id)) {
+        el("button", "Hapus", aksi).onclick = () => {
+          if (!confirm(`Hapus soal ${q.id}?`)) return;
+          const baru = custom.filter(s => s.id !== q.id);
+          if (!bankMod.simpanTambahan(baru)) {
+            kelolaSoal({ galat: ["Gagal menyimpan perubahan ke penyimpanan browser."] });
+            return;
+          }
+          muatUlangBank();
+          kelolaSoal({ sukses: `Soal ${q.id} dihapus.` });
+        };
+      }
+    });
+  }
+
+  function bacaFile(file, selesai) {
+    if (file.text) {
+      file.text().then(selesai).catch(() => selesai(null));
+      return;
+    }
+    const r = new FileReader();
+    r.onload = () => selesai(String(r.result));
+    r.onerror = () => selesai(null);
+    r.readAsText(file);
+  }
+
+  function eksporBank() {
+    const data = bankMod.buatEkspor(bank);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "bank-soal-skd.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function prosesImpor(teks, mode) {
+    const baca = bankMod.bacaImporTeks(teks, cfg.kategori);
+    if (!baca.ok) {
+      kelolaSoal({ galat: baca.galat });
+      return;
+    }
+    let baru;
+    if (mode === "ganti") {
+      baru = bankMod.tambahanUntukGanti(baca.soal, seed);
+    } else {
+      const bentrok = bankMod.cekBentrok(baca.soal, bank);
+      if (bentrok.length) {
+        kelolaSoal({ galat: bentrok });
+        return;
+      }
+      baru = custom.concat(baca.soal);
+    }
+    if (!bankMod.simpanTambahan(baru)) {
+      kelolaSoal({ galat: ["Gagal menyimpan ke penyimpanan browser."] });
+      return;
+    }
+    muatUlangBank();
+    kelolaSoal({ sukses: `Berhasil mengimpor ${baca.soal.length} soal (mode ${mode}).` });
+  }
+
+  function formSoal(existing) {
+    app.textContent = "";
+    el("h2", existing ? "Ubah soal" : "Tambah soal");
+    const wadah = el("div");
+    wadah.className = "form";
+
+    const selKategori = buatSelect(
+      cfg.kategori.map(k => [k, k]),
+      existing ? existing.kategori : "TWK"
+    );
+    bungkusLabel(wadah, "Kategori", selKategori);
+
+    const inId = buatInput("text", existing ? existing.id : "", existing ? "" : "Kosongkan untuk otomatis");
+    if (existing) inId.disabled = true;
+    bungkusLabel(wadah, "ID", inId);
+
+    const inTopik = buatInput("text", existing && existing.topik ? existing.topik : "", "Opsional");
+    bungkusLabel(wadah, "Topik", inTopik);
+    const inSubtopik = buatInput("text", existing && existing.subtopik ? existing.subtopik : "", "Opsional");
+    bungkusLabel(wadah, "Subtopik", inSubtopik);
+    const selTingkat = buatSelect(
+      [["", "—"], ["mudah", "mudah"], ["sedang", "sedang"], ["sulit", "sulit"]],
+      existing && existing.tingkat ? existing.tingkat : ""
+    );
+    bungkusLabel(wadah, "Tingkat kesulitan", selTingkat);
+    const inSumber = buatInput("text", existing && existing.sumber ? existing.sumber : "", "Opsional");
+    bungkusLabel(wadah, "Sumber / referensi", inSumber);
+
+    const taSoal = buatTextarea(existing ? existing.soal : "", 3);
+    bungkusLabel(wadah, "Teks soal", taSoal);
+
+    const huruf = "ABCDE".split("");
+    const opsiInput = huruf.map((h, i) => {
+      const nilai = existing && existing.opsi[i] !== undefined ? existing.opsi[i] : "";
+      return bungkusLabel(wadah, "Opsi " + h, buatInput("text", nilai, "Opsi " + h));
+    });
+
+    const blokJawaban = document.createElement("div");
+    wadah.appendChild(blokJawaban);
+    const selJawaban = buatSelect(
+      huruf.map((h, i) => [String(i), h]),
+      existing && existing.jawaban !== undefined ? String(existing.jawaban) : "0"
+    );
+    bungkusLabel(blokJawaban, "Jawaban benar", selJawaban);
+
+    const blokPoin = document.createElement("div");
+    wadah.appendChild(blokPoin);
+    const poinInput = huruf.map((h, i) => {
+      const nilai = existing && existing.poin && existing.poin[i] !== undefined ? existing.poin[i] : 3;
+      const inp = buatInput("number", nilai);
+      inp.min = "1";
+      inp.max = "5";
+      inp.step = "1";
+      return bungkusLabel(blokPoin, "Poin opsi " + h + " (1-5)", inp);
+    });
+
+    function aturJenis() {
+      const tkp = selKategori.value === "TKP";
+      blokJawaban.hidden = tkp;
+      blokPoin.hidden = !tkp;
+    }
+    selKategori.onchange = aturJenis;
+
+    const taBahas = buatTextarea(existing ? existing.bahas : "", 3);
+    bungkusLabel(wadah, "Pembahasan", taBahas);
+
+    const kotakGalat = el("div");
+    function tampilGalat(daftar) {
+      kotakGalat.textContent = "";
+      daftar.forEach(g => {
+        el("p", "- " + g, kotakGalat).className = "galat";
+      });
+    }
+
+    const aksi = el("div");
+    aksi.className = "aksi";
+    const tombolSimpan = el("button", "Simpan", aksi);
+    const tombolBatal = el("button", "Batal", aksi);
+    tombolBatal.onclick = () => kelolaSoal();
+
+    tombolSimpan.onclick = () => {
+      kotakGalat.textContent = "";
+      const kategori = selKategori.value;
+      const sekarang = new Date().toISOString();
+      const soalBaru = {
+        kategori,
+        soal: taSoal.value.trim(),
+        opsi: opsiInput.map(i => i.value.trim()),
+        bahas: taBahas.value.trim()
+      };
+      if (inTopik.value.trim()) soalBaru.topik = inTopik.value.trim();
+      if (inSubtopik.value.trim()) soalBaru.subtopik = inSubtopik.value.trim();
+      if (selTingkat.value) soalBaru.tingkat = selTingkat.value;
+      if (inSumber.value.trim()) soalBaru.sumber = inSumber.value.trim();
+      if (kategori === "TKP") {
+        soalBaru.poin = poinInput.map(i => Number(i.value));
+      } else {
+        soalBaru.jawaban = Number(selJawaban.value);
+      }
+
+      if (existing) {
+        soalBaru.id = existing.id;
+        soalBaru.dibuat = existing.dibuat || sekarang;
+        soalBaru.diubah = sekarang;
+      } else {
+        const idTerpakai = new Set(bank.map(s => s.id).concat(custom.map(s => s.id)));
+        let id = inId.value.trim();
+        if (!id) id = bankMod.buatIdBaru(kategori, idTerpakai);
+        else if (idTerpakai.has(id)) {
+          tampilGalat(["ID sudah dipakai: " + id]);
+          return;
+        }
+        soalBaru.id = id;
+        soalBaru.dibuat = sekarang;
+        soalBaru.diubah = sekarang;
+      }
+
+      const cek = bankMod.validasiSoalImpor([soalBaru], cfg.kategori);
+      if (!cek.ok) {
+        tampilGalat(cek.galat);
+        return;
+      }
+      const baru = custom.filter(s => s.id !== soalBaru.id).concat(cek.soal[0]);
+      if (!bankMod.simpanTambahan(baru)) {
+        tampilGalat(["Gagal menyimpan ke penyimpanan browser."]);
+        return;
+      }
+      muatUlangBank();
+      kelolaSoal({ sukses: `Soal ${cek.soal[0].id} tersimpan.` });
+    };
+
+    aturJenis();
+  }
+
+  // ---------- Inisialisasi ----------
+
+  muatUlangBank();
   if (!lanjutkanSesi()) beranda();
 })();

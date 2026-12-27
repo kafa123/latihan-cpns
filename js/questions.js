@@ -1,8 +1,11 @@
 // Normalisasi, validasi bank soal, dan pengacakan.
-// Format lama di soal.js tetap didukung; field baru (id) ditambahkan di sini.
+// Format lama di soal.js tetap didukung; field baru (id, metadata) bersifat opsional.
 (function (global) {
   "use strict";
   const SKD = (global.SKD = global.SKD || {});
+
+  const FIELD_OPSIONAL = ["topik", "subtopik", "tingkat", "sumber", "dibuat", "diubah"];
+  const TINGKAT = ["mudah", "sedang", "sulit"];
 
   const teksTerisi = v => typeof v === "string" && v.trim() !== "";
 
@@ -14,6 +17,17 @@
       [a[i], a[j]] = [a[j], a[i]];
     }
     return a;
+  }
+
+  function periksaMetadata(s) {
+    for (const k of ["topik", "subtopik", "sumber"]) {
+      if (s[k] !== undefined && !teksTerisi(s[k])) return `${k} harus berupa teks berisi`;
+    }
+    if (s.tingkat !== undefined && !TINGKAT.includes(s.tingkat)) return "tingkat harus mudah, sedang, atau sulit";
+    for (const k of ["dibuat", "diubah"]) {
+      if (s[k] !== undefined && !teksTerisi(s[k])) return `${k} tidak valid`;
+    }
+    return null;
   }
 
   // Mengembalikan null bila soal valid, atau teks alasan penolakan.
@@ -37,7 +51,18 @@
         return "indeks jawaban tidak valid";
       }
     }
-    return null;
+    return periksaMetadata(s);
+  }
+
+  // Salinan bersih dari soal yang sudah valid, dengan id tertentu.
+  function salinSoal(s, id) {
+    const soal = { id, kategori: s.kategori, soal: s.soal, opsi: s.opsi.slice(), bahas: s.bahas };
+    if (s.kategori === "TKP") soal.poin = s.poin.slice();
+    else soal.jawaban = s.jawaban;
+    for (const k of FIELD_OPSIONAL) {
+      if (s[k] !== undefined) soal[k] = s[k];
+    }
+    return soal;
   }
 
   // { daftar: soal valid (dengan id), masalah: [{ indeks, alasan }] }
@@ -54,7 +79,7 @@
         return;
       }
 
-      let id = teksTerisi(s.id) ? s.id : "";
+      let id = teksTerisi(s.id) ? s.id.trim() : "";
       if (id && idDipakai.has(id)) {
         masalah.push({ indeks: i, alasan: `id ganda (${id})` });
         return;
@@ -68,17 +93,13 @@
         nomor[s.kategori] = n - 1;
       }
       idDipakai.add(id);
-
-      const soal = { id, kategori: s.kategori, soal: s.soal, opsi: s.opsi.slice(), bahas: s.bahas };
-      if (s.kategori === "TKP") soal.poin = s.poin.slice();
-      else soal.jawaban = s.jawaban;
-      daftar.push(soal);
+      daftar.push(salinSoal(s, id));
     });
 
     return { daftar, masalah };
   }
 
-  SKD.questions = { acak, periksaSoal, normalisasiBank };
+  SKD.questions = { acak, periksaSoal, salinSoal, normalisasiBank, FIELD_OPSIONAL };
 
   if (typeof module !== "undefined" && module.exports) module.exports = SKD;
 })(typeof window !== "undefined" ? window : globalThis);
