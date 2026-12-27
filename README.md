@@ -16,8 +16,10 @@ js/config.js        konfigurasi berversi: ambang, durasi, status
 js/timer.js         perhitungan sisa waktu (timestamp absolut)
 js/questions.js     validasi + normalisasi bank soal, pengacakan Fisher-Yates
 js/scoring.js       mesin penilaian murni (tanpa DOM)
+js/session.js       simpan/muat sesi ujian aktif (localStorage berversi)
 js/app.js           UI dan alur ujian
-tests/scoring.test.js  uji otomatis Node polos
+tests/scoring.test.js  uji penilaian, timer, validasi soal
+tests/session.test.js  uji penyimpanan sesi
 ```
 
 Semua script berupa script klasik (bukan ES module) supaya tetap jalan saat `index.html` dibuka lewat `file://`.
@@ -39,22 +41,26 @@ Saat aplikasi dimuat, `js/questions.js` memvalidasi setiap soal (kategori dikena
 
 ```
 node tests/scoring.test.js
+node tests/session.test.js
 ```
 
-Menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan.
+`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal.
 
 ## Fitur saat ini
 
 - Latihan ujian mini: urut TWK → TIU → TKP, soal dan opsi diacak.
-- Timer mundur proporsional, berakhir otomatis saat habis.
-- Navigasi Sebelumnya/Berikutnya, peringatan soal kosong sebelum Selesai.
-- Hasil per kategori + pembahasan dengan status benar/salah/sebagian/kosong.
-- Skor terakhir disimpan di `localStorage`.
+- Timer mundur proporsional (timestamp absolut), berakhir otomatis saat habis.
+- Palet nomor soal: hijau = dijawab, kuning = ditandai ragu, garis tebal = soal aktif; klik untuk lompat.
+- Tombol tandai/batal tandai ragu per soal.
+- Navigasi Sebelumnya/Berikutnya, konfirmasi sebelum Selesai (menyebut jumlah soal kosong dan ragu).
+- **Sesi ujian persisten**: jawaban, soal ragu, posisi nomor, dan batas waktu disimpan di `localStorage` (`skd-sesi-aktif`). Refresh melanjutkan sesi; jika waktu sudah habis saat halaman ditutup, hasil langsung dihitung dan ditandai "Waktu habis".
+- Hasil per kategori + ringkasan jumlah dijawab/ragu + pembahasan status benar/salah/sebagian/kosong.
+- Skor terakhir disimpan di `localStorage` (`skor-terakhir`).
 
 ## Keterbatasan / belum ada
 
-- Sesi ujian belum persisten — refresh menghilangkan progres dan mengulang timer.
-- Belum ada palet soal, tandai ragu, lompat nomor, mode latihan terpisah, riwayat, analitik, jurnal kesalahan.
+- Belum ada mode latihan terpisah, riwayat, analitik, jurnal kesalahan.
 - Belum ada import/export soal dengan validasi, dan belum memakai IndexedDB.
 - Belum ada Service Worker; aplikasi tetap jalan offline karena semua aset lokal (tanpa jaringan), tetapi belum ada cache/update terkelola.
 - Bank soal bawaan baru 8 soal contoh.
+- Sesi tersimpan hanya satu (ujian aktif terakhir); membuka tab lain dengan sesi yang sama akan saling menimpa saat menyimpan.
