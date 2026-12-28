@@ -9,6 +9,7 @@
   const { durasiTotalDetik, hitungSisa, format } = SKD.timer;
   const sesi = SKD.session;
   const bankMod = SKD.bank;
+  const db = SKD.db;
 
   const app = document.getElementById("app");
   const hasilSeed = normalisasiBank(typeof BANK_SOAL !== "undefined" ? BANK_SOAL : [], cfg.kategori);
@@ -19,6 +20,7 @@
 
   let soal, pilihan, urutan, ragu, no, sisa, timer, selesaiPada, konfigurasi;
   let pesanBeranda = "";
+  let simpanTerakhir = null;
 
   function el(tag, teks, induk = app) {
     const e = document.createElement(tag);
@@ -29,6 +31,26 @@
 
   function infoKonfigurasi(k) {
     return `Konfigurasi: ${k.status} (versi ${k.versi}) — ${k.catatan}`;
+  }
+
+  function formatWaktu(ms) {
+    const d = new Date(ms);
+    if (isNaN(d.getTime())) return String(ms || "-");
+    try {
+      return d.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+    } catch (e) {
+      return d.toISOString();
+    }
+  }
+
+  function samaHasil(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((x, i) => {
+      const y = b[i];
+      return x && y && x.kategori === y.kategori && x.skor === y.skor &&
+        x.maks === y.maks && x.capai === y.capai && x.lulus === y.lulus &&
+        x.teksAmbang === y.teksAmbang;
+    });
   }
 
   function muatUlangBank() {
@@ -70,6 +92,7 @@
     }
     el("p", infoKonfigurasi(cfg)).className = "catatan";
     el("button", "Mulai").onclick = mulai;
+    el("button", "Riwayat").onclick = riwayat;
     el("button", "Kelola soal").onclick = () => kelolaSoal();
     try {
       const r = localStorage.getItem("skor-terakhir");
@@ -215,6 +238,29 @@
     });
     try { localStorage.setItem("skor-terakhir", ringkasKeTeks(hasil)); } catch (e) {}
 
+    const waktuSelesai = Date.now();
+    const durasiDetik = durasiTotalDetik(konfigurasi, soal.length);
+    const catatan = JSON.parse(JSON.stringify({
+      id: "uji-" + waktuSelesai + "-" + Math.random().toString(36).slice(2, 8),
+      tipe: "ujian",
+      waktuMulai: selesaiPada - durasiDetik * 1000,
+      waktuSelesai,
+      konfigurasi,
+      soal,
+      urutan,
+      pilihan,
+      ragu,
+      kedaluwarsa: !!opsi.kedaluwarsa,
+      hasil
+    }));
+    simpanTerakhir = db.tambah("examinations", catatan).catch(() => {});
+
+    el("h3", "Cara penilaian");
+    el("p", "TWK dan TIU: jawaban benar 5 poin, salah atau kosong 0 poin.").className = "catatan";
+    el("p", "TKP: setiap opsi bernilai 1–5 poin sesuai bobot soal; tidak dijawab 0 poin.").className = "catatan";
+    const sumber = konfigurasi.sumber || "belum ada sumber resmi terverifikasi";
+    el("p", `Ambang dan durasi memakai konfigurasi ${konfigurasi.status} versi ${konfigurasi.versi}; sumber: ${sumber}.`).className = "catatan";
+
     el("h2", "Pembahasan");
     soal.forEach((s, i) => {
       const pilih = pilihan[i];
@@ -228,7 +274,90 @@
       el("p", "Jawabanmu: " + (kosong ? "(kosong)" : s.opsi[pilih] || "(tidak valid)"));
       el("p", `Terbaik: ${opsiTerbaik(s).join(" / ")}. ${s.bahas}`);
     });
-    el("button", "Ulangi").onclick = beranda;
+
+    const wadahUlang = el("div");
+    const aksi = el("div");
+    aksi.className = "aksi";
+    el("button", "Ulangi", aksi).onclick = beranda;
+    el("button", "Riwayat", aksi).onclick = riwayat;
+    el("button", "Hitung ulang hasil", aksi).onclick = () => {
+      wadahUlang.textContent = "";
+      const ulang = hitungHasil(konfigurasi, soal, pilihan);
+      const cocok = samaHasil(ulang, hasil);
+      el("p", (cocok ? "Hasil hitung ulang cocok: " : "Hasil hitung ulang berbeda dari hasil tersimpan: ") +
+        ringkasKeTeks(ulang), wadahUlang).className = cocok ? "info" : "galat";
+    };
+  }
+
+  // ---------- Riwayat ujian ----------
+
+  function riwayat() {
+    app.textContent = "";
+    el("h2", "Riwayat ujian");
+    const nav = el("div");
+    nav.className = "aksi";
+    el("button", "Kembali", nav).onclick = beranda;
+    const wadah = el("div");
+
+    const tunggu = simpanTerakhir ? Promise.resolve(simpanTerakhir).catch(() => {}) : Promise.resolve();
+    tunggu.then(() => db.semua("examinations")).then(data => {
+      if (!wadah.isConnected) return;
+      wadah.textContent = "";
+      const daftar = (Array.isArray(data) ? data : []).slice()
+        .sort((a, b) => (b.waktuSelesai || 0) - (a.waktuSelesai || 0));
+      el("p", `${daftar.length} catatan ujian · penyimpanan: ${db.jenis}` +
+        (db.jenis === "memori" ? " (riwayat tidak bertahan setelah halaman ditutup)" : ""),
+        wadah).className = "catatan";
+      if (!daftar.length) {
+        el("p", "Belum ada riwayat ujian. Selesaikan satu sesi untuk mulai mencatat.", wadah);
+        return;
+      }
+      daftar.forEach((r, idx) => {
+        if (idx) el("hr", undefined, wadah);
+        const k = r.konfigurasi || {};
+        const baris = [];
+        baris.push(formatWaktu(r.waktuSelesai));
+        if (r.tipe) baris.push(r.tipe);
+        baris.push(`konfigurasi ${k.status || "?"} (versi ${k.versi || "?"})`);
+        if (r.kedaluwarsa) baris.push("waktu habis");
+        el("p", baris.join(" · "), wadah).className = "catatan";
+        const hasilR = Array.isArray(r.hasil) ? r.hasil : [];
+        hasilR.forEach(h => {
+          el("p", `${h.kategori}: ${h.skor}/${h.maks} (${persen(h.capai)}) — ambang ${h.teksAmbang} ${h.lulus ? "✅" : "❌"}`, wadah);
+        });
+        const jumlahSoal = Array.isArray(r.soal) ? r.soal.length
+          : Array.isArray(r.pilihan) ? r.pilihan.length : 0;
+        const terjawab = Array.isArray(r.pilihan)
+          ? r.pilihan.filter(p => p !== null && p !== undefined).length : 0;
+        el("p", `Dijawab ${terjawab} dari ${jumlahSoal} soal.`, wadah);
+
+        const aksi = el("div", undefined, wadah);
+        aksi.className = "aksi";
+        const pesanUlang = el("div", undefined, wadah);
+        el("button", "Hitung ulang", aksi).onclick = () => {
+          pesanUlang.textContent = "";
+          if (!Array.isArray(r.soal) || !r.konfigurasi || !r.konfigurasi.ambang || !Array.isArray(r.pilihan)) {
+            el("p", "Data ujian tidak lengkap untuk dihitung ulang.", pesanUlang).className = "galat";
+            return;
+          }
+          const ulang = hitungHasil(r.konfigurasi, r.soal, r.pilihan);
+          const cocok = samaHasil(ulang, r.hasil);
+          el("p", (cocok ? "Hasil hitung ulang cocok: " : "Hasil hitung ulang berbeda dari hasil tersimpan: ") +
+            ringkasKeTeks(ulang), pesanUlang).className = cocok ? "info" : "galat";
+        };
+        el("button", "Hapus", aksi).onclick = () => {
+          if (!confirm("Hapus catatan ujian ini?")) return;
+          db.hapus("examinations", r.id).then(() => riwayat()).catch(() => {
+            pesanUlang.textContent = "";
+            el("p", "Gagal menghapus catatan ujian.", pesanUlang).className = "galat";
+          });
+        };
+      });
+    }).catch(() => {
+      if (!wadah.isConnected) return;
+      wadah.textContent = "";
+      el("p", "Riwayat tidak dapat dimuat dari penyimpanan browser.", wadah).className = "galat";
+    });
   }
 
   // Melanjutkan sesi tersimpan setelah refresh. true bila tampilan sudah diganti.

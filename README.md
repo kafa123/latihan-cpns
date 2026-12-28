@@ -18,10 +18,12 @@ js/questions.js     validasi + normalisasi bank soal, pengacakan Fisher-Yates
 js/scoring.js       mesin penilaian murni (tanpa DOM)
 js/session.js       simpan/muat sesi ujian aktif (localStorage berversi)
 js/bank.js          gabungan bank bawaan + tambahan, validasi impor/ekspor
-js/app.js           UI: beranda, ujian, hasil, kelola bank soal
+js/db.js            penyimpanan terstruktur (IndexedDB + fallback localStorage/memori)
+js/app.js           UI: beranda, ujian, hasil, riwayat, kelola bank soal
 tests/scoring.test.js  uji penilaian, timer, validasi soal
 tests/session.test.js  uji penyimpanan sesi
 tests/bank.test.js     uji bank soal, impor, ekspor, duplikat
+tests/db.test.js       uji IndexedDB tiruan, fallback, localStorage, memori
 ```
 
 Semua script berupa script klasik (bukan ES module) supaya tetap jalan saat `index.html` dibuka lewat `file://`.
@@ -61,9 +63,18 @@ Lewat tombol **Kelola soal** di beranda:
 node tests/scoring.test.js
 node tests/session.test.js
 node tests/bank.test.js
+node tests/db.test.js
 ```
 
-`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan.
+`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan.
+
+## Riwayat ujian dan penyimpanan
+
+Setiap sesi yang selesai (termasuk karena waktu habis) disimpan ke penyimpanan terstruktur `js/db.js` dengan database IndexedDB `latihan-cpns` versi 1, toko `examinations`. Catatan berisi waktu mulai/selesai, snapshot konfigurasi, soal, jawaban, tanda ragu, status kedaluwarsa, dan hasil penilaian.
+
+- Bila IndexedDB tidak tersedia atau gagal dibuka, `js/db.js` otomatis memakai `localStorage` (`skd-db-<toko>`), lalu memori sebagai upaya terakhir (riwayat memori hilang saat halaman ditutup; layar riwayat menampilkan jenis penyimpanan yang aktif).
+- Layar **Riwayat** menampilkan catatan terbaru lebih dulu: waktu, konfigurasi, hasil per kategori, jumlah dijawab, tombol **Hitung ulang** (menghitung ulang dari snapshot soal + jawaban dan membandingkan dengan hasil tersimpan), dan **Hapus**.
+- Layar hasil menampilkan bagian **Cara penilaian** (TWK/TIU benar 5 salah/kosong 0; TKP 1–5 per opsi, kosong 0; status/versi/sumber konfigurasi) dan tombol **Hitung ulang hasil**.
 
 ## Fitur saat ini
 
@@ -76,11 +87,15 @@ node tests/bank.test.js
 - Hasil per kategori + ringkasan jumlah dijawab/ragu + pembahasan status benar/salah/sebagian/kosong.
 - Skor terakhir disimpan di `localStorage` (`skor-terakhir`).
 - Kelola bank soal: daftar soal + asal (bawaan/tambahan/ubah bawaan), tambah/ubah/hapus, impor/ekspor JSON tervalidasi.
+- Penjelasan cara penilaian di layar hasil, tombol **Hitung ulang hasil** untuk memverifikasi perhitungan.
+- Riwayat ujian tersimpan di IndexedDB (fallback `localStorage`/memori), dengan hitung ulang dan hapus per catatan.
 
 ## Keterbatasan / belum ada
 
-- Belum ada mode latihan terpisah, riwayat, analitik, jurnal kesalahan.
-- Belum memakai IndexedDB; bank tambahan dan sesi masih di `localStorage` (per browser/per perangkat, tidak tersinkron).
+- Belum ada mode latihan terpisah, analitik, jurnal kesalahan.
+- Ujian yang selesai sebelum fitur riwayat ada tidak tercatat; riwayat hanya mulai dari sesi yang selesai setelah pembaruan ini.
+- Bila IndexedDB gagal, riwayat jatuh ke `localStorage` (`skd-db-examinations`); bila keduanya tidak tersedia, hanya bertahan di memori selama halaman terbuka.
+- Bank tambahan dan sesi ujian aktif masih di `localStorage` (per browser/per perangkat, tidak tersinkron).
 - Form tambah/ubah memakai 5 opsi (A–E); impor JSON mendukung jumlah opsi ≥ 2.
 - Impor bersifat semua-atau-tidak-sama-sekali: satu soal rusak/duplikat menolak seluruh file.
 - Belum ada Service Worker; aplikasi tetap jalan offline karena semua aset lokal (tanpa jaringan), tetapi belum ada cache/update terkelola.
