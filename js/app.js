@@ -10,6 +10,7 @@
   const sesi = SKD.session;
   const bankMod = SKD.bank;
   const db = SKD.db;
+  const journalMod = SKD.journal;
 
   const app = document.getElementById("app");
   const hasilSeed = normalisasiBank(typeof BANK_SOAL !== "undefined" ? BANK_SOAL : [], cfg.kategori);
@@ -93,6 +94,7 @@
     el("p", infoKonfigurasi(cfg)).className = "catatan";
     el("button", "Mulai").onclick = mulai;
     el("button", "Riwayat").onclick = riwayat;
+    el("button", "Jurnal kesalahan").onclick = () => jurnal();
     el("button", "Kelola soal").onclick = () => kelolaSoal();
     try {
       const r = localStorage.getItem("skor-terakhir");
@@ -253,7 +255,9 @@
       kedaluwarsa: !!opsi.kedaluwarsa,
       hasil
     }));
-    simpanTerakhir = db.tambah("examinations", catatan).catch(() => {});
+    simpanTerakhir = db.tambah("examinations", catatan)
+      .then(() => perbaruiJurnal(catatan))
+      .catch(() => {});
 
     el("h3", "Cara penilaian");
     el("p", "TWK dan TIU: jawaban benar 5 poin, salah atau kosong 0 poin.").className = "catatan";
@@ -357,6 +361,128 @@
       if (!wadah.isConnected) return;
       wadah.textContent = "";
       el("p", "Riwayat tidak dapat dimuat dari penyimpanan browser.", wadah).className = "galat";
+    });
+  }
+
+  // ---------- Jurnal kesalahan ----------
+
+  function perbaruiJurnal(ujian) {
+    return db.semua(journalMod.STORE).then(lama => {
+      const { tersentuh } = journalMod.gabung(lama, ujian);
+      return tersentuh.reduce((r, e) => r.then(() => db.tambah(journalMod.STORE, e)), Promise.resolve());
+    });
+  }
+
+  function labelStatusJurnal(status) {
+    if (status === "kosong") return "tidak dijawab";
+    if (status === "sebagian") return "skor belum maksimal";
+    if (status === "salah") return "jawaban salah";
+    return "";
+  }
+
+  function labelOpsi(i) {
+    return "ABCDEFGHIJ"[i] || String(i + 1);
+  }
+
+  function jurnal(pesan) {
+    app.textContent = "";
+    el("h2", "Jurnal kesalahan");
+    if (pesan && pesan.sukses) el("p", pesan.sukses).className = "info";
+    if (pesan && pesan.galat) el("p", pesan.galat).className = "galat";
+    const nav = el("div");
+    nav.className = "aksi";
+    el("button", "Kembali", nav).onclick = beranda;
+    const wadah = el("div");
+
+    const tunggu = simpanTerakhir ? Promise.resolve(simpanTerakhir).catch(() => {}) : Promise.resolve();
+    tunggu.then(() => db.semua(journalMod.STORE)).then(data => {
+      if (!wadah.isConnected) return;
+      wadah.textContent = "";
+      const daftar = journalMod.urutkan(data);
+      el("p", `${daftar.length} soal di jurnal · penyimpanan: ${db.jenis}` +
+        (db.jenis === "memori" ? " (jurnal tidak bertahan setelah halaman ditutup)" : ""),
+        wadah).className = "catatan";
+      if (!daftar.length) {
+        el("p", "Jurnal kesalahan kosong. Soal yang salah, tidak dijawab, atau belum " +
+          "mencapai poin maksimal saat ujian akan tercatat di sini. Kamu juga bisa " +
+          "menyimpan soal untuk ditinjau lewat menu Kelola soal.", wadah);
+        return;
+      }
+      el("p", "Diurutkan dari yang paling sering salah. Soal dianggap kesalahan bila " +
+        "skornya di bawah maksimum (termasuk kosong dan TKP di bawah bobot tertinggi).",
+        wadah).className = "catatan";
+
+      daftar.forEach((e, idx) => {
+        const s = e.soal;
+        if (idx) el("hr", undefined, wadah);
+        const detail = [s.id || e.id, s.kategori];
+        if (s.topik) detail.push(s.topik);
+        if (s.subtopik) detail.push(s.subtopik);
+        if (s.tingkat) detail.push(s.tingkat);
+        detail.push(e.tinjauan === "sudah" ? "sudah ditinjau" : "belum ditinjau");
+        el("p", detail.join(" · "), wadah).className = "catatan";
+
+        if (e.jumlahSalah > 0) {
+          const status = labelStatusJurnal(e.statusTerakhir);
+          el("p", `Muncul ${e.jumlahSalah} kali · terakhir ${formatWaktu(e.waktuTerakhir)}` +
+            (status ? ` · ${status}` : ""), wadah);
+        } else {
+          el("p", `Disimpan manual · ${formatWaktu(e.waktuTerakhir)}`, wadah);
+        }
+        el("p", s.soal, wadah);
+
+        if (e.jumlahSalah > 0) {
+          const p = e.pilihanTerakhir;
+          const pilihTeks = p === null || p === undefined
+            ? "(kosong)" : (s.opsi[p] || "(tidak valid)");
+          el("p", `Jawabanmu terakhir: ${pilihTeks} (skor ${e.skorTerakhir}/${e.maksTerakhir})`, wadah);
+        }
+        if (s.kategori === "TKP") {
+          const bobot = s.opsi.map((_, i) =>
+            `${labelOpsi(i)} ${s.poin && s.poin[i] !== undefined ? s.poin[i] : "?"}`).join(" · ");
+          el("p", `Bobot opsi: ${bobot}.`, wadah);
+          el("p", `Opsi terbaik: ${opsiTerbaik(s).join(" / ")}.`, wadah);
+        } else {
+          const benar = s.jawaban;
+          const teksBenar = s.opsi[benar] !== undefined ? `${labelOpsi(benar)}. ${s.opsi[benar]}` : "(tidak valid)";
+          el("p", `Jawaban benar: ${teksBenar}`, wadah);
+        }
+        el("p", "Pembahasan: " + s.bahas, wadah);
+
+        const form = el("div", undefined, wadah);
+        form.className = "form";
+        const ta = buatTextarea(e.catatan || "", 2);
+        bungkusLabel(form, "Catatan pribadi", ta);
+        const aksi = el("div", undefined, wadah);
+        aksi.className = "aksi";
+
+        el("button", e.tinjauan === "sudah" ? "Tandai belum ditinjau" : "Tandai sudah ditinjau", aksi)
+          .onclick = () => {
+            const sudah = e.tinjauan !== "sudah";
+            const baru = journalMod.tandaiTinjauan(e, sudah);
+            db.tambah(journalMod.STORE, baru).then(() => {
+              jurnal({ sukses: sudah
+                ? `Soal ${e.id} ditandai sudah ditinjau.`
+                : `Soal ${e.id} dikembalikan ke belum ditinjau.` });
+            }).catch(() => jurnal({ galat: "Gagal menyimpan status tinjauan." }));
+          };
+        el("button", "Simpan catatan", aksi).onclick = () => {
+          const baru = journalMod.simpanCatatan(e, ta.value);
+          db.tambah(journalMod.STORE, baru).then(() => {
+            jurnal({ sukses: `Catatan untuk soal ${e.id} disimpan.` });
+          }).catch(() => jurnal({ galat: "Gagal menyimpan catatan." }));
+        };
+        el("button", "Hapus dari jurnal", aksi).onclick = () => {
+          if (!confirm(`Hapus soal ${e.id} dari jurnal?`)) return;
+          db.hapus(journalMod.STORE, e.id).then(() => {
+            jurnal({ sukses: `Soal ${e.id} dihapus dari jurnal.` });
+          }).catch(() => jurnal({ galat: "Gagal menghapus dari jurnal." }));
+        };
+      });
+    }).catch(() => {
+      if (!wadah.isConnected) return;
+      wadah.textContent = "";
+      el("p", "Jurnal kesalahan tidak dapat dimuat dari penyimpanan browser.", wadah).className = "galat";
     });
   }
 
@@ -516,6 +642,19 @@
       const aksi = el("div");
       aksi.className = "aksi";
       el("button", "Ubah", aksi).onclick = () => formSoal(q);
+      el("button", "Simpan ke jurnal", aksi).onclick = () => {
+        db.ambil(journalMod.STORE, q.id).then(ada => {
+          if (ada) {
+            kelolaSoal({ sukses: `Soal ${q.id} sudah ada di jurnal kesalahan.` });
+            return;
+          }
+          return db.tambah(journalMod.STORE, journalMod.entriManual(q)).then(() => {
+            kelolaSoal({ sukses: `Soal ${q.id} disimpan ke jurnal kesalahan.` });
+          });
+        }).catch(() => {
+          kelolaSoal({ galat: ["Gagal menyimpan soal ke jurnal kesalahan."] });
+        });
+      };
       if (idCustom.has(q.id)) {
         el("button", "Hapus", aksi).onclick = () => {
           if (!confirm(`Hapus soal ${q.id}?`)) return;

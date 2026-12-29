@@ -19,11 +19,13 @@ js/scoring.js       mesin penilaian murni (tanpa DOM)
 js/session.js       simpan/muat sesi ujian aktif (localStorage berversi)
 js/bank.js          gabungan bank bawaan + tambahan, validasi impor/ekspor
 js/db.js            penyimpanan terstruktur (IndexedDB + fallback localStorage/memori)
-js/app.js           UI: beranda, ujian, hasil, riwayat, kelola bank soal
+js/journal.js       logika jurnal kesalahan (entri dari ujian, tinjauan, catatan)
+js/app.js           UI: beranda, ujian, hasil, riwayat, jurnal, kelola bank soal
 tests/scoring.test.js  uji penilaian, timer, validasi soal
 tests/session.test.js  uji penyimpanan sesi
 tests/bank.test.js     uji bank soal, impor, ekspor, duplikat
 tests/db.test.js       uji IndexedDB tiruan, fallback, localStorage, memori
+tests/journal.test.js  uji jurnal kesalahan (penggabungan, kekambuhan, catatan)
 ```
 
 Semua script berupa script klasik (bukan ES module) supaya tetap jalan saat `index.html` dibuka lewat `file://`.
@@ -64,9 +66,10 @@ node tests/scoring.test.js
 node tests/session.test.js
 node tests/bank.test.js
 node tests/db.test.js
+node tests/journal.test.js
 ```
 
-`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan.
+`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan. `journal.test.js` menguji ekstraksi kesalahan dari ujian (salah, kosong, TKP sebagian), penggabungan berulang, batas riwayat percobaan, entri manual, normalisasi data rusak, pengurutan, status tinjauan, dan catatan.
 
 ## Riwayat ujian dan penyimpanan
 
@@ -75,6 +78,19 @@ Setiap sesi yang selesai (termasuk karena waktu habis) disimpan ke penyimpanan t
 - Bila IndexedDB tidak tersedia atau gagal dibuka, `js/db.js` otomatis memakai `localStorage` (`skd-db-<toko>`), lalu memori sebagai upaya terakhir (riwayat memori hilang saat halaman ditutup; layar riwayat menampilkan jenis penyimpanan yang aktif).
 - Layar **Riwayat** menampilkan catatan terbaru lebih dulu: waktu, konfigurasi, hasil per kategori, jumlah dijawab, tombol **Hitung ulang** (menghitung ulang dari snapshot soal + jawaban dan membandingkan dengan hasil tersimpan), dan **Hapus**.
 - Layar hasil menampilkan bagian **Cara penilaian** (TWK/TIU benar 5 salah/kosong 0; TKP 1–5 per opsi, kosong 0; status/versi/sumber konfigurasi) dan tombol **Hitung ulang hasil**.
+
+## Jurnal kesalahan
+
+Toko IndexedDB `mistakes` (satu entri per ID soal) menyimpan:
+
+- Snapshot soal (teks, opsi, kunci/bobot poin, pembahasan, kategori, topik/subtopik, tingkat)
+- Jawaban terakhir dan skor terakhir
+- Waktu percobaan terakhir, waktu pertama, `jumlahSalah`, dan riwayat maksimal 20 percobaan terakhir
+- Status tinjauan (`belum` / `sudah`) dan catatan pribadi
+
+Soal masuk jurnal otomatis saat ujian selesai bila skornya di bawah maksimum: TWK/TIU salah atau kosong, TKP dengan poin di bawah bobot tertinggi atau kosong. Mengulang kesalahan yang sama menaikkan `jumlahSalah` tanpa menghapus status tinjauan/catatan. Soal juga bisa disimpan manual lewat tombol **Simpan ke jurnal** di Kelola bank soal (tercatat `Disimpan manual`, belum pernah salah).
+
+Layar **Jurnal kesalahan** (dari beranda) mengurutkan entri dari `jumlahSalah` terbanyak lalu terbaru. Tiap entri menampilkan jawaban benar (TWK/TIU) atau bobot tiap opsi (TKP), pembahasan, tombol **Tandai sudah/belum ditinjau**, textarea **Catatan pribadi** + **Simpan catatan**, dan **Hapus dari jurnal**.
 
 ## Fitur saat ini
 
@@ -89,11 +105,13 @@ Setiap sesi yang selesai (termasuk karena waktu habis) disimpan ke penyimpanan t
 - Kelola bank soal: daftar soal + asal (bawaan/tambahan/ubah bawaan), tambah/ubah/hapus, impor/ekspor JSON tervalidasi.
 - Penjelasan cara penilaian di layar hasil, tombol **Hitung ulang hasil** untuk memverifikasi perhitungan.
 - Riwayat ujian tersimpan di IndexedDB (fallback `localStorage`/memori), dengan hitung ulang dan hapus per catatan.
+- Jurnal kesalahan: mencatat soal yang belum benar (termasuk kosong dan TKP di bawah poin maksimal) beserta jumlah kemunculan, jawaban terakhir, kunci/bobot, pembahasan, status tinjauan, catatan pribadi, dan simpan manual dari Kelola soal.
 
 ## Keterbatasan / belum ada
 
-- Belum ada mode latihan terpisah, analitik, jurnal kesalahan.
-- Ujian yang selesai sebelum fitur riwayat ada tidak tercatat; riwayat hanya mulai dari sesi yang selesai setelah pembaruan ini.
+- Belum ada mode latihan terpisah dan analitik.
+- Ujian yang selesai sebelum fitur riwayat/jurnal ada tidak tercatat; keduanya hanya mulai dari sesi yang selesai setelah pembaruan ini.
+- Jurnal menyimpan snapshot soal per ID; mengubah soal di bank tidak memperbarui snapshot jurnal sampai soal itu muncul lagi di ujian.
 - Bila IndexedDB gagal, riwayat jatuh ke `localStorage` (`skd-db-examinations`); bila keduanya tidak tersedia, hanya bertahan di memori selama halaman terbuka.
 - Bank tambahan dan sesi ujian aktif masih di `localStorage` (per browser/per perangkat, tidak tersinkron).
 - Form tambah/ubah memakai 5 opsi (A–E); impor JSON mendukung jumlah opsi ≥ 2.
