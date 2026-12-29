@@ -11,6 +11,7 @@
   const bankMod = SKD.bank;
   const db = SKD.db;
   const journalMod = SKD.journal;
+  const practiceMod = SKD.practice;
 
   const app = document.getElementById("app");
   const hasilSeed = normalisasiBank(typeof BANK_SOAL !== "undefined" ? BANK_SOAL : [], cfg.kategori);
@@ -22,6 +23,7 @@
   let soal, pilihan, urutan, ragu, no, sisa, timer, selesaiPada, konfigurasi;
   let pesanBeranda = "";
   let simpanTerakhir = null;
+  let latihanAktif = null;
 
   function el(tag, teks, induk = app) {
     const e = document.createElement(tag);
@@ -93,6 +95,7 @@
     }
     el("p", infoKonfigurasi(cfg)).className = "catatan";
     el("button", "Mulai").onclick = mulai;
+    el("button", "Mode latihan").onclick = () => layarLatihan();
     el("button", "Riwayat").onclick = riwayat;
     el("button", "Jurnal kesalahan").onclick = () => jurnal();
     el("button", "Kelola soal").onclick = () => kelolaSoal();
@@ -291,6 +294,267 @@
       el("p", (cocok ? "Hasil hitung ulang cocok: " : "Hasil hitung ulang berbeda dari hasil tersimpan: ") +
         ringkasKeTeks(ulang), wadahUlang).className = cocok ? "info" : "galat";
     };
+  }
+
+  // ---------- Mode latihan ----------
+
+  function layarLatihan() {
+    app.textContent = "";
+    el("h2", "Mode latihan");
+    el("p", "Latihan bebas tanpa timer. Skor latihan tidak dicatat sebagai simulasi ujian " +
+      "dan tidak dibandingkan dengan ambang batas.").className = "catatan";
+
+    const wadah = el("div");
+    wadah.className = "form";
+
+    const selBagian = buatSelect(
+      [["", "Semua kategori"], ...cfg.kategori.map(k => [k, k])],
+      ""
+    );
+    bungkusLabel(wadah, "Bagian", selBagian);
+
+    const selTopik = document.createElement("select");
+    bungkusLabel(wadah, "Topik", selTopik);
+
+    const info = el("p", undefined, wadah);
+    info.className = "catatan";
+
+    const inJumlah = buatInput("number", "", "Kosongkan = semua");
+    inJumlah.min = "1";
+    inJumlah.step = "1";
+    bungkusLabel(wadah, "Jumlah soal", inJumlah);
+
+    const selUmpan = buatSelect([
+      ["langsung", "Langsung setelah menjawab"],
+      ["akhir", "Di akhir latihan"]
+    ], "langsung");
+    bungkusLabel(wadah, "Umpan balik & pembahasan", selUmpan);
+
+    function buatCentang(induk, teks) {
+      const l = document.createElement("label");
+      l.className = "pilihan";
+      const c = document.createElement("input");
+      c.type = "checkbox";
+      c.checked = true;
+      l.appendChild(c);
+      l.append(" " + teks);
+      induk.appendChild(l);
+      return c;
+    }
+    const wadahCentang = el("div");
+    const centangSoal = buatCentang(wadahCentang, "Acak urutan soal");
+    const centangOpsi = buatCentang(wadahCentang, "Acak urutan opsi");
+
+    function perbaruiInfo() {
+      const n = practiceMod.saringSoal(bank, {
+        kategori: selBagian.value,
+        topik: selTopik.value
+      }).length;
+      info.textContent = `${n} soal tersedia sesuai pilihan.`;
+    }
+
+    function isiTopik() {
+      selTopik.textContent = "";
+      const semua = document.createElement("option");
+      semua.value = "";
+      semua.textContent = "Semua topik";
+      selTopik.appendChild(semua);
+      practiceMod.daftarTopik(bank, selBagian.value).forEach(t => {
+        const o = document.createElement("option");
+        o.value = t;
+        o.textContent = t;
+        selTopik.appendChild(o);
+      });
+      perbaruiInfo();
+    }
+    selBagian.onchange = isiTopik;
+    selTopik.onchange = perbaruiInfo;
+    isiTopik();
+
+    function pengaturanSaatIni() {
+      const teks = inJumlah.value.trim();
+      let jumlah = null;
+      if (teks !== "") {
+        const n = Number(teks);
+        if (!Number.isInteger(n) || n < 1) {
+          return { galat: "Jumlah soal harus bilangan bulat minimal 1, atau kosongkan untuk semua." };
+        }
+        jumlah = n;
+      }
+      return {
+        nilai: {
+          kategori: selBagian.value,
+          topik: selTopik.value,
+          jumlah,
+          umpanBalik: selUmpan.value,
+          acakSoal: centangSoal.checked,
+          acakOpsi: centangOpsi.checked
+        }
+      };
+    }
+
+    const kotakGalat = el("div");
+    const aksi = el("div");
+    aksi.className = "aksi";
+    el("button", "Mulai latihan", aksi).onclick = () => {
+      kotakGalat.textContent = "";
+      const p = pengaturanSaatIni();
+      if (p.galat) {
+        el("p", p.galat, kotakGalat).className = "galat";
+        return;
+      }
+      const tersedia = practiceMod.saringSoal(bank, p.nilai).length;
+      if (!tersedia) {
+        el("p", "Tidak ada soal yang cocok dengan pilihan. Ubah bagian/topik atau " +
+          "tambahkan soal lewat Kelola soal.", kotakGalat).className = "galat";
+        return;
+      }
+      if (p.nilai.jumlah !== null && p.nilai.jumlah > tersedia) {
+        el("p", `Jumlah soal diminta ${p.nilai.jumlah}, tetapi hanya ${tersedia} soal yang cocok.`,
+          kotakGalat).className = "galat";
+        return;
+      }
+      const sesi = practiceMod.buatSesi(bank, p.nilai);
+      latihanAktif = {
+        soal: sesi.soal,
+        urutan: sesi.urutan,
+        pilihan: sesi.soal.map(() => null),
+        no: 0,
+        pengaturan: sesi.pengaturan,
+        waktuMulai: Date.now()
+      };
+      tampilLatihan();
+    };
+    el("button", "Kembali", aksi).onclick = beranda;
+  }
+
+  function tampilLatihan() {
+    if (!latihanAktif) return layarLatihan();
+    const L = latihanAktif;
+    app.textContent = "";
+    const s = L.soal[L.no];
+    const langsung = L.pengaturan.umpanBalik === "langsung";
+    const terkunci = langsung && L.pilihan[L.no] !== null;
+
+    const bar = el("div");
+    bar.className = "bar";
+    el("strong", `Latihan · ${s.kategori} · Soal ${L.no + 1}/${L.soal.length}`, bar);
+    if (s.topik) el("span", s.topik, bar);
+    el("p", s.soal);
+
+    L.urutan[L.no].forEach(i => {
+      const l = el("label");
+      const r = el("input", undefined, l);
+      r.type = "radio";
+      r.name = "latihan-o";
+      r.checked = L.pilihan[L.no] === i;
+      r.disabled = terkunci;
+      r.onchange = () => {
+        L.pilihan[L.no] = i;
+        tampilLatihan();
+      };
+      l.append(" " + s.opsi[i]);
+    });
+
+    if (terkunci) {
+      const h = practiceMod.statusSoal(s, L.pilihan[L.no]);
+      const statusTeks = { benar: "benar / skor maksimal", sebagian: "sebagian", salah: "salah", kosong: "kosong" }[h.status];
+      const umpan = el("p", `Jawabanmu: ${s.opsi[L.pilihan[L.no]]} — skor ${h.skor}/${h.maks} (${statusTeks}).`);
+      umpan.className = h.status === "benar" ? "info" : "galat";
+      if (s.kategori === "TKP") {
+        const bobot = s.opsi.map((_, j) => `${labelOpsi(j)} ${s.poin[j]}`).join(" · ");
+        el("p", `Bobot opsi: ${bobot}. Opsi terbaik: ${opsiTerbaik(s).join(" / ")}.`).className = "catatan";
+      } else {
+        el("p", `Jawaban benar: ${labelOpsi(s.jawaban)}. ${s.opsi[s.jawaban]}`).className = "catatan";
+      }
+      el("p", "Pembahasan: " + s.bahas).className = "catatan";
+    } else if (langsung) {
+      el("p", "Pilih satu jawaban untuk melihat pembahasan.").className = "catatan";
+    } else {
+      el("p", "Umpan balik dan pembahasan ditampilkan di akhir latihan.").className = "catatan";
+    }
+
+    const terjawab = L.pilihan.filter(p => p !== null).length;
+    el("p", `Terjawab ${terjawab} dari ${L.soal.length}.`).className = "catatan";
+
+    const navigasi = el("div");
+    navigasi.className = "aksi";
+    if (L.no > 0) el("button", "Sebelumnya", navigasi).onclick = () => { L.no--; tampilLatihan(); };
+    if (L.no < L.soal.length - 1) el("button", "Berikutnya", navigasi).onclick = () => { L.no++; tampilLatihan(); };
+    el("button", "Selesai", navigasi).onclick = () => {
+      const kosong = L.pilihan.filter(p => p === null).length;
+      const pesan = kosong
+        ? `Masih ada ${kosong} soal belum dijawab. Akhiri latihan dan lihat ringkasan?`
+        : "Akhiri latihan dan lihat ringkasan?";
+      if (confirm(pesan)) selesaiLatihan();
+    };
+    el("button", "Batalkan", navigasi).onclick = () => {
+      if (!confirm("Batalkan latihan tanpa menyimpan ringkasan?")) return;
+      latihanAktif = null;
+      beranda();
+    };
+  }
+
+  function selesaiLatihan() {
+    const L = latihanAktif;
+    if (!L) return beranda();
+    const waktuSelesai = Date.now();
+    const catatan = practiceMod.buatCatatan(
+      L, L.pilihan, L.waktuMulai, waktuSelesai,
+      "latihan-" + waktuSelesai + "-" + Math.random().toString(36).slice(2, 8)
+    );
+    latihanAktif = null;
+    simpanTerakhir = db.tambah(practiceMod.STORE, catatan)
+      .then(() => perbaruiJurnal(catatan))
+      .catch(() => {});
+    tampilRingkasanLatihan(catatan);
+  }
+
+  function tampilRingkasanLatihan(r) {
+    app.textContent = "";
+    el("h2", "Ringkasan latihan");
+    el("p", "Mode latihan (bukan simulasi ujian) — skor tidak dibandingkan dengan ambang " +
+      "dan tidak dicatat di Riwayat ujian.").className = "catatan";
+    const p = r.pengaturan;
+    const bagian = p.kategori || "Semua kategori";
+    const topik = p.topik ? `topik ${p.topik}` : "semua topik";
+    const umpan = p.umpanBalik === "langsung" ? "umpan balik langsung" : "umpan balik di akhir";
+    el("p", `${bagian} · ${topik} · ${r.soal.length} soal · ${umpan} · urutan soal ${p.acakSoal ? "acak" : "tetap"} · ` +
+      `urutan opsi ${p.acakOpsi ? "acak" : "tetap"}.`).className = "catatan";
+
+    const h = r.ringkasan;
+    el("p", `Dijawab ${h.dijawab} dari ${h.total} soal.`);
+    el("p", `Benar (skor maksimal): ${h.benar} · Sebagian: ${h.sebagian} · Salah: ${h.salah} · Kosong: ${h.kosong}.`);
+    el("p", `Skor latihan: ${h.skor}/${h.maks} (${persen(h.capai)}).`);
+    h.perKategori.forEach(k => {
+      el("p", `${k.kategori}: ${k.skor}/${k.maks} (${persen(k.capai)}) · ${k.total} soal: ` +
+        `${k.benar} maksimal, ${k.sebagian} sebagian, ${k.salah} salah, ${k.kosong} kosong.`);
+    });
+    el("p", "Skor latihan bukan prediksi kelulusan. Kesalahan dari latihan ini ikut " +
+      "tercatat di Jurnal kesalahan.").className = "catatan";
+
+    el("h3", "Pembahasan");
+    r.soal.forEach((s, i) => {
+      const pilih = r.pilihan[i];
+      const st = practiceMod.statusSoal(s, pilih);
+      const ikon = st.status === "kosong" ? "⏭" : st.status === "benar" ? "✅" : st.status === "sebagian" ? "◐" : "❌";
+      const label = { benar: "benar", sebagian: "sebagian", salah: "salah", kosong: "tidak dijawab" }[st.status];
+      el("p", `${i + 1}. ${ikon} ${s.kategori} · skor ${st.skor}/${st.maks} (${label})`);
+      el("p", s.soal);
+      el("p", "Jawabanmu: " + (pilih === null || pilih === undefined ? "(kosong)" : (s.opsi[pilih] || "(tidak valid)")));
+      if (s.kategori === "TKP") {
+        const bobot = s.opsi.map((_, j) => `${labelOpsi(j)} ${s.poin[j]}`).join(" · ");
+        el("p", `Bobot opsi: ${bobot}. Opsi terbaik: ${opsiTerbaik(s).join(" / ")}.`).className = "catatan";
+      } else {
+        el("p", `Jawaban benar: ${labelOpsi(s.jawaban)}. ${s.opsi[s.jawaban]}`).className = "catatan";
+      }
+      el("p", "Pembahasan: " + s.bahas).className = "catatan";
+    });
+
+    const aksi = el("div");
+    aksi.className = "aksi";
+    el("button", "Latihan lagi", aksi).onclick = () => layarLatihan();
+    el("button", "Beranda", aksi).onclick = beranda;
   }
 
   // ---------- Riwayat ujian ----------
