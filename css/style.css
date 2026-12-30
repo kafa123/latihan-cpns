@@ -15,3 +15,7 @@ label { display: block; border: 1px solid #ccc; border-radius: 8px; padding: 10p
 .form input:not([type="radio"]), .form select, .form textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; font-weight: normal; padding: 8px; margin-top: 4px; border: 1px solid #aaa; border-radius: 6px; }
 .pilihan { display: flex; align-items: center; gap: 6px; border: 0; padding: 0; margin: 6px 0; }
 .unggah { display: inline-flex; align-items: center; gap: 6px; border: 0; padding: 0; margin: 4px 0; cursor: pointer; }
+.status { font-size: 0.85em; color: #555; margin: 6px 0; }
+.status:empty { display: none; }
+.status.offline { color: #7a4f00; background: #fff4d6; border: 1px solid #e0c36a; border-radius: 6px; padding: 8px 10px; }
+.status button { font: inherit; margin: 0 0 0 8px; padding: 4px 10px; }

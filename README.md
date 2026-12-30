@@ -6,10 +6,13 @@ Aplikasi latihan SKD CPNS untuk pemakaian pribadi. **Bukan sistem resmi CAT/BKN/
 
 Buka `index.html` langsung di browser (double-click). Tidak butuh server, akun, internet, atau build tool.
 
+Semua aset lokal sehingga aplikasi tetap jalan tanpa koneksi. Bila dibuka lewat server statis lokal (`http://localhost`), Service Worker (`sw.js`) aktif dan menyimpan app shell di cache agar halaman berikutnya bisa dibuka walau server sudah dimatikan; di `file://` Service Worker tidak dipakai (aplikasi tetap jalan dari file lokal).
+
 ## Struktur
 
 ```
 index.html          kerangka halaman + urutan script
+sw.js               Service Worker: cache app shell, versi cache, pembersihan cache lama
 css/style.css       tampilan
 soal.js             bank soal bawaan (format lama, jangan diubah formatnya)
 js/config.js        konfigurasi berversi: ambang, durasi, status
@@ -23,6 +26,7 @@ js/journal.js       logika jurnal kesalahan (entri dari ujian, tinjauan, catatan
 js/practice.js      logika mode latihan (filter bagian/topik, sesi, ringkasan)
 js/analytics.js     logika analitik murni (akurasi bagian/topik, tren, sering salah)
 js/app.js           UI: beranda, ujian, hasil, latihan, riwayat, jurnal, analitik, bank soal
+js/offline.js       pendaftaran Service Worker + indikator status offline/pembaruan
 tests/scoring.test.js  uji penilaian, timer, validasi soal
 tests/session.test.js  uji penyimpanan sesi
 tests/bank.test.js     uji bank soal, impor, ekspor, duplikat
@@ -30,6 +34,7 @@ tests/db.test.js       uji IndexedDB tiruan, fallback, localStorage, memori
 tests/journal.test.js  uji jurnal kesalahan (penggabungan, kekambuhan, catatan)
 tests/practice.test.js uji mode latihan (pengaturan, filter, sesi, ringkasan)
 tests/analytics.test.js uji analitik (agregasi, ambang sampel, tren, sering salah)
+tests/offline.test.js   uji cakupan cache Service Worker dan pendaftaran/status offline
 ```
 
 Semua script berupa script klasik (bukan ES module) supaya tetap jalan saat `index.html` dibuka lewat `file://`.
@@ -73,9 +78,10 @@ node tests/db.test.js
 node tests/journal.test.js
 node tests/practice.test.js
 node tests/analytics.test.js
+node tests/offline.test.js
 ```
 
-`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan. `journal.test.js` menguji ekstraksi kesalahan dari ujian (salah, kosong, TKP sebagian), penggabungan berulang, batas riwayat percobaan, entri manual, normalisasi data rusak, pengurutan, status tinjauan, dan catatan. `practice.test.js` menguji normalisasi pengaturan, filter bagian/topik, penyusunan sesi (pengacakan, jumlah, salinan), status jawaban, ringkasan per kategori, dan catatan sesi. `analytics.test.js` menguji perhitungan percobaan per sesi, pengelompokan bagian/topik/subtopik, ambang sampel `cukup`, akurasi TKP berbasis poin, urutan topik sering salah, tren kronologis, pemisahan ujian vs latihan, dan ketahanan terhadap data rusak.
+`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan. `journal.test.js` menguji ekstraksi kesalahan dari ujian (salah, kosong, TKP sebagian), penggabungan berulang, batas riwayat percobaan, entri manual, normalisasi data rusak, pengurutan, status tinjauan, dan catatan. `practice.test.js` menguji normalisasi pengaturan, filter bagian/topik, penyusunan sesi (pengacakan, jumlah, salinan), status jawaban, ringkasan per kategori, dan catatan sesi. `analytics.test.js` menguji perhitungan percobaan per sesi, pengelompokan bagian/topik/subtopik, ambang sampel `cukup`, akurasi TKP berbasis poin, urutan topik sering salah, tren kronologis, pemisahan ujian vs latihan, dan ketahanan terhadap data rusak. `offline.test.js` menguji bahwa semua script/stylesheet di `index.html` masuk daftar cache `sw.js`, versi cache dan pembersihan cache lama, aturan fetch (hanya GET same-origin, fallback navigasi ke `index.html`), serta pendaftaran Service Worker dan status online/offline/pembaruan di `js/offline.js`.
 
 ## Mode latihan
 
@@ -100,6 +106,14 @@ Lewat tombol **Analitik** di beranda. Sumber data: toko `examinations` (simulasi
 - **Pemisahan**: hasil simulasi ujian dan mode latihan dihitung terpisah, tidak pernah digabung; masing-masing punya bagian akurasi, topik sering salah, dan tren sendiri.
 - **Waktu respons rata-rata** belum tersedia karena durasi hanya direkam per sesi, bukan per soal; layar menjelaskan hal ini.
 - Sesi yang rusak/tidak lengkap dilewati tanpa menggagalkan tampilan; bila penyimpanan gagal dimuat, tampil pesan galat.
+
+## Mode offline (Service Worker)
+
+- **Aktivasi**: hanya saat halaman dibuka lewat `http://`, `https://`, atau `localhost` dan browser mendukung Service Worker. Di `file://` tidak ada pendaftaran; aplikasi tetap jalan karena semua aset lokal.
+- **Cache**: `sw.js` mem-prainstal app shell (`./`, `index.html`, CSS, `soal.js`, seluruh `js/*.js`) ke cache `skd-shell-v1`. Request `GET` same-origin dilayani cache lebih dulu; bila belum ada, diambil dari jaringan lalu disimpan. Navigasi saat offline jatuh ke `index.html` yang tersimpan. Request non-GET dan lintas asal tidak disentuh/dicache. Data pribadi (riwayat, jurnal, latihan) tetap di IndexedDB/`localStorage`, bukan di Cache Storage.
+- **Versi & pembaruan**: naikkan `VERSI_CACHE` di `sw.js` setiap aset shell berubah (mis. `skd-shell-v2`). Service Worker baru menunggu; halaman menampilkan `Versi baru aplikasi tersedia.` + tombol **Muat ulang untuk pembaruan**. Setelah diklik, halaman mengirim `SKIP_WAITING`, Service Worker baru aktif, menghapus cache versi lama, mengambil kendali, dan halaman dimuat ulang sekali.
+- **Status**: area `#status-offline` (`role="status"`, `aria-live="polite"`) menampilkan `Mode offline siap: aset aplikasi tersimpan di cache.` setelah instal pertama, `Kamu sedang offline...` saat event offline, dan peringatan bila pendaftaran gagal saat online.
+- **Keterbatasan**: kunjungan offline pertama tetap butuh satu kali pemuatan online agar cache terisi; cache hanya berisi aset statis; `file://` tidak memakai Service Worker.
 
 ## Riwayat ujian dan penyimpanan
 
@@ -138,6 +152,7 @@ Layar **Jurnal kesalahan** (dari beranda) mengurutkan entri dari `jumlahSalah` t
 - Jurnal kesalahan: mencatat soal yang belum benar (termasuk kosong dan TKP di bawah poin maksimal) beserta jumlah kemunculan, jawaban terakhir, kunci/bobot, pembahasan, status tinjauan, catatan pribadi, dan simpan manual dari Kelola soal.
 - Mode latihan: pilih bagian/topik, jumlah soal, umpan balik langsung atau di akhir, acak soal/opsi opsional, ringkasan sesi dan pembahasan; terpisah dari riwayat simulasi ujian.
 - Analitik: akurasi per bagian/topik/subtopik dengan ambang sampel (5 soal bagian, 3 soal topik), topik sering salah berdasarkan poin hilang, dan tren skor 10 sesi terakhir; simulasi ujian dan mode latihan dipisah.
+- Offline: Service Worker menyimpan app shell (cache berversi, pembersihan cache lama, prompt pembaruan) dan indikator status online/offline.
 
 ## Keterbatasan / belum ada
 
@@ -151,7 +166,7 @@ Layar **Jurnal kesalahan** (dari beranda) mengurutkan entri dari `jumlahSalah` t
 - Bank tambahan dan sesi ujian aktif masih di `localStorage` (per browser/per perangkat, tidak tersinkron).
 - Form tambah/ubah memakai 5 opsi (A–E); impor JSON mendukung jumlah opsi ≥ 2.
 - Impor bersifat semua-atau-tidak-sama-sekali: satu soal rusak/duplikat menolak seluruh file.
-- Belum ada Service Worker; aplikasi tetap jalan offline karena semua aset lokal (tanpa jaringan), tetapi belum ada cache/update terkelola.
+- Service Worker hanya aktif lewat http/https/localhost; di `file://` tidak ada cache/update terkelola, tetapi aplikasi tetap jalan offline dari file lokal. Cache hanya menyimpan app shell statis (bukan data pengguna).
 - Bank soal bawaan baru 8 soal contoh.
 - Sesi tersimpan hanya satu (ujian aktif terakhir); membuka tab lain dengan sesi yang sama akan saling menimpa saat menyimpan.
 - Sesi ujian yang memakai soal tambahan akan diabaikan jika soal tambahan itu dihapus sebelum sesi selesai.
