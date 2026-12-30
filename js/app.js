@@ -179,18 +179,33 @@
     el("strong", `${s.kategori} · Soal ${no + 1}/${soal.length}`, bar);
     el("span", format(sisa), bar).id = "jam";
     el("p", s.soal);
+    const grup = document.createElement("fieldset");
+    grup.className = "grup-opsi";
+    const legenda = document.createElement("legend");
+    legenda.className = "sr-only";
+    legenda.textContent = "Pilihan jawaban";
+    grup.appendChild(legenda);
+    app.appendChild(grup);
     urutan[no].forEach(i => {
-      const l = el("label");
+      const l = el("label", undefined, grup);
+      l.className = "opsi" + (pilihan[no] === i ? " terpilih" : "");
       const r = el("input", undefined, l);
       r.type = "radio";
       r.name = "o";
+      r.value = String(i);
       r.checked = pilihan[no] === i;
       r.onchange = () => {
         pilihan[no] = i;
+        [...grup.querySelectorAll("label.opsi")].forEach(x => {
+          const inp = x.querySelector("input");
+          x.classList.toggle("terpilih", !!(inp && inp.checked));
+        });
         perbaruiPalet();
         simpanSesi();
       };
-      l.append(" " + s.opsi[i]);
+      const teks = document.createElement("span");
+      teks.textContent = s.opsi[i];
+      l.appendChild(teks);
     });
 
     const tombolRagu = el("button", ragu[no] ? "Batal tandai ragu" : "Tandai ragu");
@@ -444,18 +459,29 @@
     if (s.topik) el("span", s.topik, bar);
     el("p", s.soal);
 
+    const grup = document.createElement("fieldset");
+    grup.className = "grup-opsi";
+    const legenda = document.createElement("legend");
+    legenda.className = "sr-only";
+    legenda.textContent = "Pilihan jawaban";
+    grup.appendChild(legenda);
+    app.appendChild(grup);
     L.urutan[L.no].forEach(i => {
-      const l = el("label");
+      const l = el("label", undefined, grup);
+      l.className = "opsi" + (L.pilihan[L.no] === i ? " terpilih" : "");
       const r = el("input", undefined, l);
       r.type = "radio";
       r.name = "latihan-o";
+      r.value = String(i);
       r.checked = L.pilihan[L.no] === i;
       r.disabled = terkunci;
       r.onchange = () => {
         L.pilihan[L.no] = i;
         tampilLatihan();
       };
-      l.append(" " + s.opsi[i]);
+      const teks = document.createElement("span");
+      teks.textContent = s.opsi[i];
+      l.appendChild(teks);
     });
 
     if (terkunci) {

@@ -107,6 +107,14 @@ Lewat tombol **Analitik** di beranda. Sumber data: toko `examinations` (simulasi
 - **Waktu respons rata-rata** belum tersedia karena durasi hanya direkam per sesi, bukan per soal; layar menjelaskan hal ini.
 - Sesi yang rusak/tidak lengkap dilewati tanpa menggagalkan tampilan; bila penyimpanan gagal dimuat, tampil pesan galat.
 
+## Tampilan & aksesibilitas
+
+- **Responsif**: konten dibatasi lebar 680px dan terpusat; padding serta ukuran judul mengecil di layar ≤480px; tombol minimal 44px; palet nomor soal memakai grid otomatis; opsi jawaban fleksibel.
+- **Landmark & navigasi**: tautan **Lewati ke konten** di awal halaman, `<header>` untuk judul + keterangan non-resmi, `<main id="app" tabindex="-1">` untuk konten yang berganti-ganti.
+- **Soal**: opsi TWK/TIU/TKP dibungkus `<fieldset class="grup-opsi">` dengan `<legend class="sr-only">Pilihan jawaban</legend>`; tiap opsi adalah `<label class="opsi">` berisi radio + teks; opsi terpilih ditandai kelas `terpilih` (latar/border biru), termasuk saat jawaban diganti atau terkunci di mode latihan.
+- **Fokus & kontrol**: ring fokus `:focus-visible` yang jelas pada tombol, tautan, input, select, dan textarea; `aria-pressed` pada tombol ragu; `aria-current` pada palet soal aktif; `accent-color` untuk radio/checkbox; `prefers-reduced-motion` menonaktifkan transisi.
+- **Status**: area `#status-offline` memakai `role="status"` dan `aria-live="polite"`.
+
 ## Mode offline (Service Worker)
 
 - **Aktivasi**: hanya saat halaman dibuka lewat `http://`, `https://`, atau `localhost` dan browser mendukung Service Worker. Di `file://` tidak ada pendaftaran; aplikasi tetap jalan karena semua aset lokal.
@@ -153,6 +161,7 @@ Layar **Jurnal kesalahan** (dari beranda) mengurutkan entri dari `jumlahSalah` t
 - Mode latihan: pilih bagian/topik, jumlah soal, umpan balik langsung atau di akhir, acak soal/opsi opsional, ringkasan sesi dan pembahasan; terpisah dari riwayat simulasi ujian.
 - Analitik: akurasi per bagian/topik/subtopik dengan ambang sampel (5 soal bagian, 3 soal topik), topik sering salah berdasarkan poin hilang, dan tren skor 10 sesi terakhir; simulasi ujian dan mode latihan dipisah.
 - Offline: Service Worker menyimpan app shell (cache berversi, pembersihan cache lama, prompt pembaruan) dan indikator status online/offline.
+- Tampilan & aksesibilitas: layout responsif, skip link, landmark `header`/`main`, opsi soal dalam `fieldset`/`legend`, penanda opsi terpilih, ring fokus terlihat, dan dukungan `prefers-reduced-motion`.
 
 ## Keterbatasan / belum ada
 
