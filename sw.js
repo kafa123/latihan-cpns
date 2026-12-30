@@ -3,7 +3,7 @@
 // tidak dipakai, tetapi aplikasi tetap jalan karena semua aset lokal.
 "use strict";
 
-const VERSI_CACHE = "skd-shell-v2";
+const VERSI_CACHE = "skd-shell-v3";
 const ASET = [
   "./",
   "./index.html",

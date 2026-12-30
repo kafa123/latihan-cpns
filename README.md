@@ -114,12 +114,13 @@ Lewat tombol **Analitik** di beranda. Sumber data: toko `examinations` (simulasi
 - **Soal**: opsi TWK/TIU/TKP dibungkus `<fieldset class="grup-opsi">` dengan `<legend class="sr-only">Pilihan jawaban</legend>`; tiap opsi adalah `<label class="opsi">` berisi radio + teks; opsi terpilih ditandai kelas `terpilih` (latar/border biru), termasuk saat jawaban diganti atau terkunci di mode latihan.
 - **Fokus & kontrol**: ring fokus `:focus-visible` yang jelas pada tombol, tautan, input, select, dan textarea; `aria-pressed` pada tombol ragu; `aria-current` pada palet soal aktif; `accent-color` untuk radio/checkbox; `prefers-reduced-motion` menonaktifkan transisi.
 - **Status**: area `#status-offline` memakai `role="status"` dan `aria-live="polite"`.
+- **Status kosong/memuat/sukses/galat**: Riwayat, Jurnal kesalahan, dan Analitik menampilkan placeholder `Memuat ...` dengan `aria-busy="true"` pada wadahnya sampai data penyimpanan selesai dimuat, lalu berganti menjadi isi, pesan kosong yang menjelaskan, atau pesan galat memuat. Aksi simpan/hapus/impor di Jurnal, Kelola soal, dan latihan menampilkan pesan sukses (`info`) atau galat; tombol **Simpan ke jurnal** menonaktifkan diri dan menampilkan `Menyimpan...` selama proses.
 
 ## Mode offline (Service Worker)
 
 - **Aktivasi**: hanya saat halaman dibuka lewat `http://`, `https://`, atau `localhost` dan browser mendukung Service Worker. Di `file://` tidak ada pendaftaran; aplikasi tetap jalan karena semua aset lokal.
-- **Cache**: `sw.js` mem-prainstal app shell (`./`, `index.html`, CSS, `soal.js`, seluruh `js/*.js`) ke cache `skd-shell-v1`. Request `GET` same-origin dilayani cache lebih dulu; bila belum ada, diambil dari jaringan lalu disimpan. Navigasi saat offline jatuh ke `index.html` yang tersimpan. Request non-GET dan lintas asal tidak disentuh/dicache. Data pribadi (riwayat, jurnal, latihan) tetap di IndexedDB/`localStorage`, bukan di Cache Storage.
-- **Versi & pembaruan**: naikkan `VERSI_CACHE` di `sw.js` setiap aset shell berubah (mis. `skd-shell-v2`). Service Worker baru menunggu; halaman menampilkan `Versi baru aplikasi tersedia.` + tombol **Muat ulang untuk pembaruan**. Setelah diklik, halaman mengirim `SKIP_WAITING`, Service Worker baru aktif, menghapus cache versi lama, mengambil kendali, dan halaman dimuat ulang sekali.
+- **Cache**: `sw.js` mem-prainstal app shell (`./`, `index.html`, CSS, `soal.js`, seluruh `js/*.js`) ke cache `skd-shell-v3` (versi saat ini). Request `GET` same-origin dilayani cache lebih dulu; bila belum ada, diambil dari jaringan lalu disimpan. Navigasi saat offline jatuh ke `index.html` yang tersimpan. Request non-GET dan lintas asal tidak disentuh/dicache. Data pribadi (riwayat, jurnal, latihan) tetap di IndexedDB/`localStorage`, bukan di Cache Storage.
+- **Versi & pembaruan**: naikkan `VERSI_CACHE` di `sw.js` setiap aset shell berubah (mis. `skd-shell-v4`). Service Worker baru menunggu; halaman menampilkan `Versi baru aplikasi tersedia.` + tombol **Muat ulang untuk pembaruan**. Setelah diklik, halaman mengirim `SKIP_WAITING`, Service Worker baru aktif, menghapus cache versi lama, mengambil kendali, dan halaman dimuat ulang sekali.
 - **Status**: area `#status-offline` (`role="status"`, `aria-live="polite"`) menampilkan `Mode offline siap: aset aplikasi tersimpan di cache.` setelah instal pertama, `Kamu sedang offline...` saat event offline, dan peringatan bila pendaftaran gagal saat online.
 - **Keterbatasan**: kunjungan offline pertama tetap butuh satu kali pemuatan online agar cache terisi; cache hanya berisi aset statis; `file://` tidak memakai Service Worker.
 
@@ -162,6 +163,7 @@ Layar **Jurnal kesalahan** (dari beranda) mengurutkan entri dari `jumlahSalah` t
 - Analitik: akurasi per bagian/topik/subtopik dengan ambang sampel (5 soal bagian, 3 soal topik), topik sering salah berdasarkan poin hilang, dan tren skor 10 sesi terakhir; simulasi ujian dan mode latihan dipisah.
 - Offline: Service Worker menyimpan app shell (cache berversi, pembersihan cache lama, prompt pembaruan) dan indikator status online/offline.
 - Tampilan & aksesibilitas: layout responsif, skip link, landmark `header`/`main`, opsi soal dalam `fieldset`/`legend`, penanda opsi terpilih, ring fokus terlihat, dan dukungan `prefers-reduced-motion`.
+- Status antarmuka: placeholder memuat (`aria-busy`) di Riwayat/Jurnal/Analitik, pesan kosong dan galat yang jelas, pesan sukses untuk aksi simpan/hapus/impor, serta umpan balik `Menyimpan...` saat menyimpan soal ke jurnal.
 
 ## Keterbatasan / belum ada
 

@@ -594,11 +594,14 @@
     nav.className = "aksi";
     el("button", "Kembali", nav).onclick = beranda;
     const wadah = el("div");
+    el("p", "Memuat riwayat...", wadah).className = "catatan";
+    wadah.setAttribute("aria-busy", "true");
 
     const tunggu = simpanTerakhir ? Promise.resolve(simpanTerakhir).catch(() => {}) : Promise.resolve();
     tunggu.then(() => db.semua("examinations")).then(data => {
       if (!wadah.isConnected) return;
       wadah.textContent = "";
+      wadah.removeAttribute("aria-busy");
       const daftar = (Array.isArray(data) ? data : []).slice()
         .sort((a, b) => (b.waktuSelesai || 0) - (a.waktuSelesai || 0));
       el("p", `${daftar.length} catatan ujian · penyimpanan: ${db.jenis}` +
@@ -652,6 +655,7 @@
     }).catch(() => {
       if (!wadah.isConnected) return;
       wadah.textContent = "";
+      wadah.removeAttribute("aria-busy");
       el("p", "Riwayat tidak dapat dimuat dari penyimpanan browser.", wadah).className = "galat";
     });
   }
@@ -685,11 +689,14 @@
     nav.className = "aksi";
     el("button", "Kembali", nav).onclick = beranda;
     const wadah = el("div");
+    el("p", "Memuat jurnal...", wadah).className = "catatan";
+    wadah.setAttribute("aria-busy", "true");
 
     const tunggu = simpanTerakhir ? Promise.resolve(simpanTerakhir).catch(() => {}) : Promise.resolve();
     tunggu.then(() => db.semua(journalMod.STORE)).then(data => {
       if (!wadah.isConnected) return;
       wadah.textContent = "";
+      wadah.removeAttribute("aria-busy");
       const daftar = journalMod.urutkan(data);
       el("p", `${daftar.length} soal di jurnal · penyimpanan: ${db.jenis}` +
         (db.jenis === "memori" ? " (jurnal tidak bertahan setelah halaman ditutup)" : ""),
@@ -774,6 +781,7 @@
     }).catch(() => {
       if (!wadah.isConnected) return;
       wadah.textContent = "";
+      wadah.removeAttribute("aria-busy");
       el("p", "Jurnal kesalahan tidak dapat dimuat dari penyimpanan browser.", wadah).className = "galat";
     });
   }
@@ -871,6 +879,8 @@
     nav.className = "aksi";
     el("button", "Kembali", nav).onclick = beranda;
     const wadah = el("div");
+    el("p", "Memuat analitik...", wadah).className = "catatan";
+    wadah.setAttribute("aria-busy", "true");
 
     const tunggu = simpanTerakhir ? Promise.resolve(simpanTerakhir).catch(() => {}) : Promise.resolve();
     tunggu
@@ -881,6 +891,7 @@
       .then(([ujian, latihan]) => {
         if (!wadah.isConnected) return;
         wadah.textContent = "";
+        wadah.removeAttribute("aria-busy");
         const hasil = analyticsMod.hitung({ ujian, latihan }, { kategoriUrut: cfg.kategori });
         el("p", `${hasil.ujian.jumlahSesi} sesi simulasi ujian · ${hasil.latihan.jumlahSesi} sesi latihan · ` +
           `penyimpanan: ${db.jenis}` +
@@ -907,6 +918,7 @@
       .catch(() => {
         if (!wadah.isConnected) return;
         wadah.textContent = "";
+        wadah.removeAttribute("aria-busy");
         el("p", "Analitik tidak dapat dimuat dari penyimpanan browser.", wadah).className = "galat";
       });
   }
@@ -1067,7 +1079,10 @@
       const aksi = el("div");
       aksi.className = "aksi";
       el("button", "Ubah", aksi).onclick = () => formSoal(q);
-      el("button", "Simpan ke jurnal", aksi).onclick = () => {
+      el("button", "Simpan ke jurnal", aksi).onclick = event => {
+        const tombol = event.currentTarget;
+        tombol.disabled = true;
+        tombol.textContent = "Menyimpan...";
         db.ambil(journalMod.STORE, q.id).then(ada => {
           if (ada) {
             kelolaSoal({ sukses: `Soal ${q.id} sudah ada di jurnal kesalahan.` });
