@@ -12,6 +12,7 @@
   const db = SKD.db;
   const journalMod = SKD.journal;
   const practiceMod = SKD.practice;
+  const analyticsMod = SKD.analytics;
 
   const app = document.getElementById("app");
   const hasilSeed = normalisasiBank(typeof BANK_SOAL !== "undefined" ? BANK_SOAL : [], cfg.kategori);
@@ -98,6 +99,7 @@
     el("button", "Mode latihan").onclick = () => layarLatihan();
     el("button", "Riwayat").onclick = riwayat;
     el("button", "Jurnal kesalahan").onclick = () => jurnal();
+    el("button", "Analitik").onclick = () => analitik();
     el("button", "Kelola soal").onclick = () => kelolaSoal();
     try {
       const r = localStorage.getItem("skor-terakhir");
@@ -748,6 +750,139 @@
       wadah.textContent = "";
       el("p", "Jurnal kesalahan tidak dapat dimuat dari penyimpanan browser.", wadah).className = "galat";
     });
+  }
+
+  // ---------- Analitik ----------
+
+  function formatKelompokAnalitik(label, g, ambang) {
+    const rinci = `${g.maksimal} maksimal, ${g.sebagian} sebagian, ${g.salah} salah, ${g.kosong} kosong.`;
+    if (g.cukup) {
+      return `${label}: ${persen(g.capai)} (skor ${g.skor}/${g.maks}) · ${g.total} soal: ${rinci}`;
+    }
+    return `${label}: belum cukup (${g.total} soal; min. ${ambang}) · ` +
+      `skor ${g.skor}/${g.maks}: ${rinci}`;
+  }
+
+  function tampilJenisAnalitik(induk, judul, dataJenis, jenis, ambang) {
+    el("h3", judul, induk);
+    if (dataJenis.jumlahSesi === 0) {
+      el("p", jenis === "ujian"
+        ? "Belum ada sesi simulasi ujian yang tercatat."
+        : "Belum ada sesi latihan yang selesai.", induk);
+      return;
+    }
+    el("p", `${dataJenis.jumlahSesi} sesi · ${dataJenis.jumlahSoal} percobaan soal. ` +
+      (jenis === "ujian"
+        ? "Hanya dari simulasi ujian (Riwayat ujian)."
+        : "Hanya dari mode latihan; tidak digabung dengan simulasi ujian."), induk).className = "catatan";
+
+    el("h4", "Akurasi per bagian", induk);
+    dataJenis.bagian.forEach(g => {
+      el("p", formatKelompokAnalitik(g.kategori, g, ambang.bagian), induk);
+    });
+
+    el("h4", "Akurasi per topik", induk);
+    if (!dataJenis.topik.length) el("p", "Belum ada data topik.", induk);
+    dataJenis.topik.forEach(g => {
+      el("p", formatKelompokAnalitik(g.kunci, g, ambang.topik), induk);
+    });
+    const subtopikTerisi = dataJenis.subtopik.filter(g => g.subtopik !== analyticsMod.TANPA_SUBTOPIK);
+    if (subtopikTerisi.length) {
+      el("h5", "Subtopik", induk);
+      subtopikTerisi.forEach(g => {
+        el("p", formatKelompokAnalitik(g.kunci, g, ambang.topik), induk);
+      });
+    }
+
+    el("h4", "Topik sering salah", induk);
+    if (!dataJenis.seringSalah.length) {
+      el("p", "Belum ada topik dengan jawaban di bawah skor maksimal.", induk);
+    } else {
+      dataJenis.seringSalah.slice(0, 5).forEach(g => {
+        const akurasi = g.cukup
+          ? ` · akurasi ${persen(g.capai)} (${g.total} soal)`
+          : ` · belum cukup untuk persentase (${g.total} soal; min. ${ambang.topik})`;
+        el("p", `${g.kunci} — ${g.tidakMaksimal} kali tidak maksimal, ` +
+          `${g.poinHilang} poin hilang${akurasi}`, induk);
+      });
+      if (dataJenis.seringSalah.length > 5) {
+        el("p", `Menampilkan 5 dari ${dataJenis.seringSalah.length} topik, ` +
+          "diurutkan dari poin hilang terbanyak.", induk).className = "catatan";
+      }
+      el("p", "Poin hilang = total bobot maksimum topik dikurangi skor perolehan " +
+        "(termasuk soal kosong dan TKP yang belum maksimal).", induk).className = "catatan";
+    }
+
+    el("h4", "Tren skor", induk);
+    const tren = dataJenis.tren.slice(-10);
+    el("p", `Menampilkan ${tren.length} dari ${dataJenis.tren.length} sesi terakhir ` +
+      "(terlama → terbaru). Persentase per sesi adalah skor sesi itu sendiri dan bisa " +
+      "naik-turun bila jumlah soalnya sedikit.", induk).className = "catatan";
+    tren.forEach(t => {
+      const baris = [
+        t.waktu ? formatWaktu(t.waktu) : "waktu tidak tercatat",
+        jenis === "ujian" ? "ujian" : "latihan",
+        `total ${t.skor}/${t.maks} (${persen(t.capai)})`
+      ];
+      if (jenis === "ujian") {
+        t.perKategori.forEach(k => {
+          baris.push(`${k.kategori} ${k.skor}/${k.maks} (${persen(k.capai)})`);
+        });
+      } else if (t.pengaturan) {
+        baris.push(`${t.pengaturan.kategori || "Semua kategori"} · ` +
+          `${t.pengaturan.topik ? `topik ${t.pengaturan.topik}` : "semua topik"}`);
+      } else {
+        baris.push("pengaturan tidak tercatat");
+      }
+      el("p", baris.join(" · "), induk);
+    });
+  }
+
+  function analitik() {
+    app.textContent = "";
+    el("h2", "Analitik");
+    const nav = el("div");
+    nav.className = "aksi";
+    el("button", "Kembali", nav).onclick = beranda;
+    const wadah = el("div");
+
+    const tunggu = simpanTerakhir ? Promise.resolve(simpanTerakhir).catch(() => {}) : Promise.resolve();
+    tunggu
+      .then(() => Promise.all([
+        db.semua("examinations"),
+        db.semua(practiceMod.STORE)
+      ]))
+      .then(([ujian, latihan]) => {
+        if (!wadah.isConnected) return;
+        wadah.textContent = "";
+        const hasil = analyticsMod.hitung({ ujian, latihan }, { kategoriUrut: cfg.kategori });
+        el("p", `${hasil.ujian.jumlahSesi} sesi simulasi ujian · ${hasil.latihan.jumlahSesi} sesi latihan · ` +
+          `penyimpanan: ${db.jenis}` +
+          (db.jenis === "memori" ? " (data tidak bertahan setelah halaman ditutup)" : ""),
+          wadah).className = "catatan";
+        if (!hasil.adaData) {
+          el("p", "Belum ada data analitik. Selesaikan simulasi ujian atau mode latihan " +
+            "untuk melihat ringkasan.", wadah);
+          return;
+        }
+        const ambang = hasil.ambang;
+        el("p", "Akurasi = total skor perolehan dibagi total skor maksimum (TWK/TIU setara " +
+          "persentase jawaban benar; TKP setara persentase poin dari bobot tertinggi). " +
+          `Persentase ditampilkan bila sampel minimal ${ambang.bagian} soal per bagian dan ` +
+          `${ambang.topik} soal per topik; di bawah itu hanya jumlah yang ditampilkan.`,
+          wadah).className = "catatan";
+        el("p", "Simulasi ujian dan mode latihan dihitung terpisah dan tidak digabung. " +
+          "Waktu respons rata-rata belum tersedia: " + hasil.waktuRespons.alasan,
+          wadah).className = "catatan";
+
+        tampilJenisAnalitik(wadah, "Simulasi ujian", hasil.ujian, "ujian", ambang);
+        tampilJenisAnalitik(wadah, "Mode latihan", hasil.latihan, "latihan", ambang);
+      })
+      .catch(() => {
+        if (!wadah.isConnected) return;
+        wadah.textContent = "";
+        el("p", "Analitik tidak dapat dimuat dari penyimpanan browser.", wadah).className = "galat";
+      });
   }
 
   // Melanjutkan sesi tersimpan setelah refresh. true bila tampilan sudah diganti.

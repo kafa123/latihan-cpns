@@ -21,13 +21,15 @@ js/bank.js          gabungan bank bawaan + tambahan, validasi impor/ekspor
 js/db.js            penyimpanan terstruktur (IndexedDB + fallback localStorage/memori)
 js/journal.js       logika jurnal kesalahan (entri dari ujian, tinjauan, catatan)
 js/practice.js      logika mode latihan (filter bagian/topik, sesi, ringkasan)
-js/app.js           UI: beranda, ujian, hasil, latihan, riwayat, jurnal, kelola bank soal
+js/analytics.js     logika analitik murni (akurasi bagian/topik, tren, sering salah)
+js/app.js           UI: beranda, ujian, hasil, latihan, riwayat, jurnal, analitik, bank soal
 tests/scoring.test.js  uji penilaian, timer, validasi soal
 tests/session.test.js  uji penyimpanan sesi
 tests/bank.test.js     uji bank soal, impor, ekspor, duplikat
 tests/db.test.js       uji IndexedDB tiruan, fallback, localStorage, memori
 tests/journal.test.js  uji jurnal kesalahan (penggabungan, kekambuhan, catatan)
 tests/practice.test.js uji mode latihan (pengaturan, filter, sesi, ringkasan)
+tests/analytics.test.js uji analitik (agregasi, ambang sampel, tren, sering salah)
 ```
 
 Semua script berupa script klasik (bukan ES module) supaya tetap jalan saat `index.html` dibuka lewat `file://`.
@@ -70,9 +72,10 @@ node tests/bank.test.js
 node tests/db.test.js
 node tests/journal.test.js
 node tests/practice.test.js
+node tests/analytics.test.js
 ```
 
-`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan. `journal.test.js` menguji ekstraksi kesalahan dari ujian (salah, kosong, TKP sebagian), penggabungan berulang, batas riwayat percobaan, entri manual, normalisasi data rusak, pengurutan, status tinjauan, dan catatan. `practice.test.js` menguji normalisasi pengaturan, filter bagian/topik, penyusunan sesi (pengacakan, jumlah, salinan), status jawaban, ringkasan per kategori, dan catatan sesi.
+`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan. `journal.test.js` menguji ekstraksi kesalahan dari ujian (salah, kosong, TKP sebagian), penggabungan berulang, batas riwayat percobaan, entri manual, normalisasi data rusak, pengurutan, status tinjauan, dan catatan. `practice.test.js` menguji normalisasi pengaturan, filter bagian/topik, penyusunan sesi (pengacakan, jumlah, salinan), status jawaban, ringkasan per kategori, dan catatan sesi. `analytics.test.js` menguji perhitungan percobaan per sesi, pengelompokan bagian/topik/subtopik, ambang sampel `cukup`, akurasi TKP berbasis poin, urutan topik sering salah, tren kronologis, pemisahan ujian vs latihan, dan ketahanan terhadap data rusak.
 
 ## Mode latihan
 
@@ -84,6 +87,19 @@ Lewat tombol **Mode latihan** di beranda (terpisah dari **Mulai** yang merupakan
 - Umpan balik di akhir: jawaban masih bisa diubah; pembahasan dan kunci/bobot tampil setelah selesai.
 - Ringkasan: `Dijawab X dari N`, hitungan `Benar (skor maksimal) / Sebagian / Salah / Kosong`, `Skor latihan: skor/maks (persen)`, rincian per kategori, lalu pembahasan semua soal.
 - Skor latihan **tidak** dicatat di **Riwayat ujian** dan tidak dibandingkan dengan ambang. Ringkasan latihan disimpan ke toko IndexedDB `practiceSessions` (tipe `latihan`, berisi pengaturan, snapshot soal, urutan opsi, pilihan, ringkasan) dan kesalahan dari latihan ikut tercatat di **Jurnal kesalahan**.
+
+## Analitik
+
+Lewat tombol **Analitik** di beranda. Sumber data: toko `examinations` (simulasi ujian) dan `practiceSessions` (mode latihan); logikanya di `js/analytics.js` murni (tanpa DOM).
+
+- **Akurasi** = total skor perolehan ÷ total skor maksimum. Untuk TWK/TIU setara persentase jawaban benar; untuk TKP setara persentase poin dari bobot tertinggi (bukan persentase jumlah benar).
+- **Ambang sampel**: persentase hanya ditampilkan bila minimal **5 soal per bagian** dan **3 soal per topik/subtopik**; di bawah itu ditampilkan jumlah soal + skor tanpa persentase, supaya data kecil tidak menyesatkan.
+- **Akurasi per bagian** (TWK/TIU/TKP), **per topik** (`KATEGORI · topik`; soal tanpa topik masuk `(tanpa topik)`), dan **subtopik** (hanya ditampilkan bila ada subtopik terisi; soal tanpa subtopik tidak dibuat baris).
+- **Topik sering salah**: diurutkan dari `poin hilang` (total bobot maksimum − skor) terbanyak, lalu jumlah tidak maksimal, total soal, dan nama; maksimal 5 topik ditampilkan. Topik yang semua percobaannya maksimal tidak masuk.
+- **Tren skor**: 10 sesi terakhir per jenis (terlama → terbaru), berisi total `skor/maks (persen)`; untuk simulasi ujian ditambah rincian per kategori, untuk latihan ditambah cakupan bagian/topik dari pengaturan sesi. Persentase per sesi adalah skor sesi itu sendiri apa adanya.
+- **Pemisahan**: hasil simulasi ujian dan mode latihan dihitung terpisah, tidak pernah digabung; masing-masing punya bagian akurasi, topik sering salah, dan tren sendiri.
+- **Waktu respons rata-rata** belum tersedia karena durasi hanya direkam per sesi, bukan per soal; layar menjelaskan hal ini.
+- Sesi yang rusak/tidak lengkap dilewati tanpa menggagalkan tampilan; bila penyimpanan gagal dimuat, tampil pesan galat.
 
 ## Riwayat ujian dan penyimpanan
 
@@ -121,12 +137,15 @@ Layar **Jurnal kesalahan** (dari beranda) mengurutkan entri dari `jumlahSalah` t
 - Riwayat ujian tersimpan di IndexedDB (fallback `localStorage`/memori), dengan hitung ulang dan hapus per catatan.
 - Jurnal kesalahan: mencatat soal yang belum benar (termasuk kosong dan TKP di bawah poin maksimal) beserta jumlah kemunculan, jawaban terakhir, kunci/bobot, pembahasan, status tinjauan, catatan pribadi, dan simpan manual dari Kelola soal.
 - Mode latihan: pilih bagian/topik, jumlah soal, umpan balik langsung atau di akhir, acak soal/opsi opsional, ringkasan sesi dan pembahasan; terpisah dari riwayat simulasi ujian.
+- Analitik: akurasi per bagian/topik/subtopik dengan ambang sampel (5 soal bagian, 3 soal topik), topik sering salah berdasarkan poin hilang, dan tren skor 10 sesi terakhir; simulasi ujian dan mode latihan dipisah.
 
 ## Keterbatasan / belum ada
 
-- Belum ada analitik (tren skor, akurasi per topik, topik sering salah).
+- Analitik belum merekam waktu respons per soal (waktu hanya tersimpan per sesi), sehingga rata-rata waktu per soal belum bisa ditampilkan.
+- Analitik memakai snapshot soal yang tersimpan di tiap sesi; soal tanpa metadata `topik`/`subtopik` dikelompokkan ke `(tanpa topik)` / `(tanpa subtopik)`. Tren dibatasi 10 sesi terakhir per jenis dan topik sering salah 5 teratas.
+- Latihan yang sedang berjalan belum dipersistenkan; hanya sesi latihan yang selesai yang masuk analitik.
 - Ujian yang selesai sebelum fitur riwayat/jurnal ada tidak tercatat; keduanya hanya mulai dari sesi yang selesai setelah pembaruan ini.
-- Sesi latihan yang sedang berjalan belum dipersistenkan: refresh membuang progres latihan aktif. Ringkasan sesi yang selesai tersimpan di `practiceSessions` (belum ada layar riwayat latihan terpisah; data disiapkan untuk analitik).
+- Sesi latihan yang sedang berjalan belum dipersistenkan: refresh membuang progres latihan aktif. Ringkasan sesi yang selesai tersimpan di `practiceSessions` dan dipakai di Analitik (belum ada layar riwayat latihan terpisah).
 - Jurnal menyimpan snapshot soal per ID; mengubah soal di bank tidak memperbarui snapshot jurnal sampai soal itu muncul lagi di ujian.
 - Bila IndexedDB gagal, riwayat jatuh ke `localStorage` (`skd-db-examinations`); bila keduanya tidak tersedia, hanya bertahan di memori selama halaman terbuka.
 - Bank tambahan dan sesi ujian aktif masih di `localStorage` (per browser/per perangkat, tidak tersinkron).
