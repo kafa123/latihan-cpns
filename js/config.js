@@ -5,12 +5,13 @@
   const SKD = (global.SKD = global.SKD || {});
 
   SKD.config = {
-    versi: "1.0.0",
+    versi: "1.1.0",
     status: "latihan",
     sumber: null,
     tanggalBerlaku: null,
-    catatan: "Konfigurasi latihan pribadi; ambang dan durasi belum diverifikasi ke sumber resmi.",
+    catatan: "Konfigurasi latihan pribadi; komposisi, ambang, dan durasi belum diverifikasi ke sumber resmi.",
     kategori: ["TWK", "TIU", "TKP"],
+    komposisi: { TWK: 30, TIU: 35, TKP: 45 },
     ambang: {
       TWK: { batas: 65, penuh: 150 },
       TIU: { batas: 80, penuh: 175 },

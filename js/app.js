@@ -13,6 +13,7 @@
   const journalMod = SKD.journal;
   const practiceMod = SKD.practice;
   const analyticsMod = SKD.analytics;
+  const tryoutMod = SKD.tryout;
 
   const app = document.getElementById("app");
   const hasilSeed = normalisasiBank(typeof BANK_SOAL !== "undefined" ? BANK_SOAL : [], cfg.kategori);
@@ -95,7 +96,11 @@
       el("p", `${hasilSeed.masalah.length} soal bawaan dilewati karena format tidak valid: ${rinci}`);
     }
     el("p", infoKonfigurasi(cfg)).className = "catatan";
-    el("button", "Mulai").onclick = mulai;
+    const komp = tryoutMod.komposisi(cfg);
+    const menitTryout = Math.round(tryoutMod.durasiDetik(cfg) / 60);
+    el("p", `Komposisi tryout: ${cfg.kategori.map(k => `${k} ${komp[k]}`).join(" · ")} · ` +
+      `waktu ${menitTryout} menit. Bukan aturan resmi.`).className = "catatan";
+    el("button", `Mulai tryout (${tryoutMod.totalSoal(cfg)} soal, ${menitTryout} menit)`).onclick = mulai;
     el("button", "Mode latihan").onclick = () => layarLatihan();
     el("button", "Riwayat").onclick = riwayat;
     el("button", "Jurnal kesalahan").onclick = () => jurnal();
@@ -111,22 +116,38 @@
 
   function mulai() {
     konfigurasi = JSON.parse(JSON.stringify(cfg));
-    soal = konfigurasi.kategori.flatMap(k => acak(bank.filter(s => s.kategori === k)));
-    if (soal.length === 0) {
+    const hasilSusun = tryoutMod.susun(bank, konfigurasi);
+    if (!hasilSusun.ok) {
       app.textContent = "";
-      el("p", "Belum ada soal. Tambahkan lewat menu Kelola soal.");
+      el("h2", "Tryout belum bisa dimulai");
+      const butuh = tryoutMod.komposisi(konfigurasi);
+      const rinci = Object.keys(butuh).map(k => {
+        const ada = bank.filter(s => s.kategori === k).length;
+        return `${k} ${ada}/${butuh[k]}`;
+      }).join(", ");
+      el("p", "Bank soal belum memenuhi komposisi tryout (" +
+        Object.keys(butuh).map(k => `${k} ${butuh[k]}`).join(", ") +
+        "). Ketersediaan saat ini: " + rinci +
+        ". Tambahkan atau perbaiki soal lewat menu Kelola soal.");
       el("button", "Kembali").onclick = beranda;
       return;
     }
+    konfigurasi.tryout = true;
+    soal = hasilSusun.soal;
     urutan = soal.map(s => acak(s.opsi.map((_, i) => i)));
     pilihan = soal.map(() => null);
     ragu = soal.map(() => false);
     no = 0;
     clearInterval(timer);
-    selesaiPada = Date.now() + durasiTotalDetik(konfigurasi, soal.length) * 1000;
+    selesaiPada = Date.now() + tryoutMod.durasiDetik(konfigurasi) * 1000;
     sisa = hitungSisa(selesaiPada);
     timer = setInterval(hitung, 1000);
     tampil();
+  }
+
+  function durasiSesiDetik() {
+    if (konfigurasi && konfigurasi.tryout) return tryoutMod.durasiDetik(konfigurasi);
+    return durasiTotalDetik(konfigurasi, soal.length);
   }
 
   function hitung() {
@@ -176,7 +197,9 @@
     const s = soal[no];
     const bar = el("div");
     bar.className = "bar";
-    el("strong", `${s.kategori} · Soal ${no + 1}/${soal.length}`, bar);
+    const nomorKategori = soal.slice(0, no + 1).filter(x => x.kategori === s.kategori).length;
+    const totalKategori = soal.filter(x => x.kategori === s.kategori).length;
+    el("strong", `${s.kategori} ${nomorKategori}/${totalKategori} · Total ${no + 1}/${soal.length}`, bar);
     el("span", format(sisa), bar).id = "jam";
     el("p", s.soal);
     const grup = document.createElement("fieldset");
@@ -233,8 +256,8 @@
       if (kosong) bagian.push(`${kosong} soal belum dijawab`);
       if (jumlahRagu) bagian.push(`${jumlahRagu} soal ditandai ragu`);
       const pesan = bagian.length
-        ? `Masih ada ${bagian.join(" dan ")}. Tetap akhiri latihan?`
-        : "Akhiri latihan?";
+        ? `Masih ada ${bagian.join(" dan ")}. Tetap akhiri tryout?`
+        : "Akhiri tryout?";
       if (confirm(pesan)) selesai();
     };
 
@@ -250,6 +273,11 @@
     el("h2", "Hasil");
     if (opsi.kedaluwarsa) el("p", "Waktu habis — jawaban dikumpulkan otomatis.").className = "catatan";
     el("p", infoKonfigurasi(konfigurasi)).className = "catatan";
+    if (konfigurasi.tryout) {
+      const k = tryoutMod.komposisi(konfigurasi);
+      el("p", `Tryout: ${konfigurasi.kategori.map(x => `${x} ${k[x]}`).join(" · ")} · ` +
+        `waktu ${Math.round(tryoutMod.durasiDetik(konfigurasi) / 60)} menit.`).className = "catatan";
+    }
     const terjawab = pilihan.filter(p => p !== null).length;
     const jumlahRagu = ragu.filter(Boolean).length;
     el("p", `Dijawab ${terjawab} dari ${soal.length} soal` +
@@ -258,10 +286,15 @@
     hasil.forEach(h => {
       el("p", `${h.kategori}: ${h.skor}/${h.maks} (${persen(h.capai)}) — ambang ${h.teksAmbang} ${h.lulus ? "✅" : "❌"}`);
     });
+    const totalSkor = hasil.reduce((j, h) => j + h.skor, 0);
+    const totalMaks = hasil.reduce((j, h) => j + h.maks, 0);
+    if (totalMaks) {
+      el("p", `Total skor: ${totalSkor}/${totalMaks} (${persen(totalSkor / totalMaks * 100)})`);
+    }
     try { localStorage.setItem("skor-terakhir", ringkasKeTeks(hasil)); } catch (e) {}
 
     const waktuSelesai = Date.now();
-    const durasiDetik = durasiTotalDetik(konfigurasi, soal.length);
+    const durasiDetik = durasiSesiDetik();
     const catatan = JSON.parse(JSON.stringify({
       id: "uji-" + waktuSelesai + "-" + Math.random().toString(36).slice(2, 8),
       tipe: "ujian",

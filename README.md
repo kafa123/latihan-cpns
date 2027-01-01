@@ -18,6 +18,7 @@ soal.js             bank soal bawaan (format lama, jangan diubah formatnya)
 js/config.js        konfigurasi berversi: ambang, durasi, status
 js/timer.js         perhitungan sisa waktu (timestamp absolut)
 js/questions.js     validasi + normalisasi bank soal, pengacakan Fisher-Yates
+js/tryout.js        logika murni tryout: komposisi 30/35/45, durasi 100 menit, pemilihan soal
 js/scoring.js       mesin penilaian murni (tanpa DOM)
 js/session.js       simpan/muat sesi ujian aktif (localStorage berversi)
 js/bank.js          gabungan bank bawaan + tambahan, validasi impor/ekspor
@@ -35,15 +36,18 @@ tests/journal.test.js  uji jurnal kesalahan (penggabungan, kekambuhan, catatan)
 tests/practice.test.js uji mode latihan (pengaturan, filter, sesi, ringkasan)
 tests/analytics.test.js uji analitik (agregasi, ambang sampel, tren, sering salah)
 tests/offline.test.js   uji cakupan cache Service Worker dan pendaftaran/status offline
+tests/tryout.test.js    uji konfigurasi dan pemilihan soal tryout (komposisi, kekurangan bank)
 ```
 
 Semua script berupa script klasik (bukan ES module) supaya tetap jalan saat `index.html` dibuka lewat `file://`.
 
 ## Konfigurasi
 
-Ada di `js/config.js`, dengan `versi`, `status`, `sumber`, dan `tanggalBerlaku`. Status saat ini `"latihan"` dan `sumber: null` (belum terverifikasi). Kalau nanti memakai aturan yang sudah diverifikasi, isi `sumber` dan `tanggalBerlaku`, lalu naikkan `versi`.
+Ada di `js/config.js`, dengan `versi`, `status`, `sumber`, `tanggalBerlaku`, dan `komposisi`. Status saat ini `"latihan"` dan `sumber: null` (belum terverifikasi). Kalau nanti memakai aturan yang sudah diverifikasi, isi `sumber` dan `tanggalBerlaku`, lalu naikkan `versi`.
 
-Durasi ujian dihitung proporsional: `jumlah soal × (totalDetik / acuanSoal)`.
+- `komposisi`: `{ TWK: 30, TIU: 35, TKP: 45 }` — jumlah soal tryout per bagian (total 110).
+- `durasi.totalDetik`: `6000` (100 menit) — durasi tetap tryout; `acuanSoal: 110` mengikuti total komposisi.
+- `timer.durasiTotalDetik` masih menyediakan hitungan proporsional `jumlah soal × (totalDetik / acuanSoal)` untuk kompatibilitas sesi lama; tryout memakai `durasi.totalDetik` langsung.
 
 ## Format data soal (`soal.js`)
 
@@ -58,7 +62,7 @@ Saat aplikasi dimuat, `js/questions.js` memvalidasi setiap soal (kategori dikena
 
 Lewat tombol **Kelola soal** di beranda:
 
-- **Tambah soal**: form 5 opsi (A–E), jawaban benar (TWK/TIU) atau poin 1–5 per opsi (TKP), plus topik/subtopik/tingkat/sumber/pembahasan. ID kosong = dibuat otomatis (`TWK-004`, dst.).
+- **Tambah soal**: form 5 opsi (A–E), jawaban benar (TWK/TIU) atau poin 1–5 per opsi (TKP), plus topik/subtopik/tingkat/sumber/pembahasan. ID kosong = dibuat otomatis (`TWK-031`, dst.).
 - **Ubah / Hapus**: soal bawaan tidak diubah di `soal.js`; hasil ubah disimpan sebagai *ubah bawaan* di `localStorage` (`skd-soal-tambahan`, versi 1, bertipe `{ versi, soal }`). Menghapusnya mengembalikan soal bawaan asli.
 - **Ekspor**: mengunduh `bank-soal-skd.json` berisi seluruh bank aktif:
   ```json
@@ -79,13 +83,25 @@ node tests/journal.test.js
 node tests/practice.test.js
 node tests/analytics.test.js
 node tests/offline.test.js
+node tests/tryout.test.js
 ```
 
-`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan. `journal.test.js` menguji ekstraksi kesalahan dari ujian (salah, kosong, TKP sebagian), penggabungan berulang, batas riwayat percobaan, entri manual, normalisasi data rusak, pengurutan, status tinjauan, dan catatan. `practice.test.js` menguji normalisasi pengaturan, filter bagian/topik, penyusunan sesi (pengacakan, jumlah, salinan), status jawaban, ringkasan per kategori, dan catatan sesi. `analytics.test.js` menguji perhitungan percobaan per sesi, pengelompokan bagian/topik/subtopik, ambang sampel `cukup`, akurasi TKP berbasis poin, urutan topik sering salah, tren kronologis, pemisahan ujian vs latihan, dan ketahanan terhadap data rusak. `offline.test.js` menguji bahwa semua script/stylesheet di `index.html` masuk daftar cache `sw.js`, versi cache dan pembersihan cache lama, aturan fetch (hanya GET same-origin, fallback navigasi ke `index.html`), serta pendaftaran Service Worker dan status online/offline/pembaruan di `js/offline.js`.
+`scoring.test.js` menguji penilaian TWK/TIU/TKP, ambang, timer, normalisasi/validasi bank soal, dan pengacakan. `session.test.js` menguji simpan/muat/hapus sesi, validasi versi dan bentuk data, serta ketahanan saat `localStorage` gagal. `bank.test.js` menguji metadata, validasi impor (id kosong/ganda, JSON rusak, versi salah), penggabungan, ekspor, deteksi bentrok, dan putaran penuh ekspor → impor → pulihkan. `db.test.js` menguji CRUD di IndexedDB tiruan (4 toko: `examinations`, `practiceSessions`, `mistakes`, `settings`), fallback ke `localStorage`/memori saat IndexedDB gagal, data rusak, dan isolasi salinan. `journal.test.js` menguji ekstraksi kesalahan dari ujian (salah, kosong, TKP sebagian), penggabungan berulang, batas riwayat percobaan, entri manual, normalisasi data rusak, pengurutan, status tinjauan, dan catatan. `practice.test.js` menguji normalisasi pengaturan, filter bagian/topik, penyusunan sesi (pengacakan, jumlah, salinan), status jawaban, ringkasan per kategori, dan catatan sesi. `analytics.test.js` menguji perhitungan percobaan per sesi, pengelompokan bagian/topik/subtopik, ambang sampel `cukup`, akurasi TKP berbasis poin, urutan topik sering salah, tren kronologis, pemisahan ujian vs latihan, dan ketahanan terhadap data rusak. `offline.test.js` menguji bahwa semua script/stylesheet di `index.html` masuk daftar cache `sw.js`, versi cache dan pembersihan cache lama, aturan fetch (hanya GET same-origin, fallback navigasi ke `index.html`), serta pendaftaran Service Worker dan status online/offline/pembaruan di `js/offline.js`. `tryout.test.js` menguji konfigurasi komposisi 30/35/45 dan durasi 100 menit, pemilihan soal acak per bagian, urutan bagian, deteksi kekurangan bank, serta ketersediaan minimal 110 soal valid di `soal.js`.
+
+## Tryout SKD
+
+Tombol **Mulai tryout (110 soal, 100 menit)** di beranda menjalankan simulasi tryout dengan komposisi tetap sesuai `js/config.js`:
+
+- **Komposisi**: 30 TWK, 35 TIU, 45 TKP (total 110 soal). Soal diambil acak dari bank aktif per bagian, urutan bagian TWK → TIU → TKP, urutan opsi tiap soal juga diacak.
+- **Waktu**: 100 menit tetap (`durasi.totalDetik = 6000`), bukan proporsional terhadap jumlah soal. Timer memakai timestamp absolut, berakhir otomatis saat habis, dan tetap berjalan walau halaman di-refresh.
+- **Bank kurang**: bila bank aktif tidak memenuhi komposisi (misalnya setelah impor mode ganti), tryout menolak dimulai dan menampilkan kekurangan tiap bagian; tombol **Kembali** tersedia.
+- **Tampilan soal**: header menunjukkan posisi di bagian dan total (`TWK 1/30 · Total 1/110`) beserta sisa waktu; palet 110 nomor, tombol **Tandai ragu**, **Sebelumnya/Berikutnya**, dan konfirmasi **Selesai** yang menyebut jumlah soal kosong/ragu.
+- **Hasil**: skor tiap bagian terhadap ambang konfigurasi (status latihan, bukan aturan resmi), **Total skor** dari 550, ringkasan dijawab/ragu, dan pembahasan seluruh soal. Catatan tersimpan di **Riwayat ujian** dan kesalahan masuk **Jurnal kesalahan** seperti simulasi ujian sebelumnya.
+- **Bukan aturan resmi**: komposisi, durasi, dan ambang berasal dari `js/config.js` berstatus `"latihan"` dengan `sumber: null`; tampilan beranda dan hasil menyebut status ini.
 
 ## Mode latihan
 
-Lewat tombol **Mode latihan** di beranda (terpisah dari **Mulai** yang merupakan simulasi ujian):
+Lewat tombol **Mode latihan** di beranda (terpisah dari **Tryout SKD**):
 
 - Pilih **Bagian** (semua kategori / TWK / TIU / TKP) dan **Topik** (opsional, dari metadata bank aktif), **Jumlah soal** (kosong = semua; ditolak bila melebihi soal tersedia), **Umpan balik** (langsung setelah menjawab atau di akhir), serta centang **Acak urutan soal** / **Acak urutan opsi**.
 - Tanpa timer. Navigasi Sebelumnya/Berikutnya, tombol **Selesai** (konfirmasi bila masih ada yang kosong) dan **Batalkan**.
@@ -119,8 +135,8 @@ Lewat tombol **Analitik** di beranda. Sumber data: toko `examinations` (simulasi
 ## Mode offline (Service Worker)
 
 - **Aktivasi**: hanya saat halaman dibuka lewat `http://`, `https://`, atau `localhost` dan browser mendukung Service Worker. Di `file://` tidak ada pendaftaran; aplikasi tetap jalan karena semua aset lokal.
-- **Cache**: `sw.js` mem-prainstal app shell (`./`, `index.html`, CSS, `soal.js`, seluruh `js/*.js`) ke cache `skd-shell-v3` (versi saat ini). Request `GET` same-origin dilayani cache lebih dulu; bila belum ada, diambil dari jaringan lalu disimpan. Navigasi saat offline jatuh ke `index.html` yang tersimpan. Request non-GET dan lintas asal tidak disentuh/dicache. Data pribadi (riwayat, jurnal, latihan) tetap di IndexedDB/`localStorage`, bukan di Cache Storage.
-- **Versi & pembaruan**: naikkan `VERSI_CACHE` di `sw.js` setiap aset shell berubah (mis. `skd-shell-v4`). Service Worker baru menunggu; halaman menampilkan `Versi baru aplikasi tersedia.` + tombol **Muat ulang untuk pembaruan**. Setelah diklik, halaman mengirim `SKIP_WAITING`, Service Worker baru aktif, menghapus cache versi lama, mengambil kendali, dan halaman dimuat ulang sekali.
+- **Cache**: `sw.js` mem-prainstal app shell (`./`, `index.html`, CSS, `soal.js`, seluruh `js/*.js`) ke cache `skd-shell-v6` (versi saat ini). Request `GET` same-origin dilayani cache lebih dulu; bila belum ada, diambil dari jaringan lalu disimpan. Navigasi saat offline jatuh ke `index.html` yang tersimpan. Request non-GET dan lintas asal tidak disentuh/dicache. Data pribadi (riwayat, jurnal, latihan) tetap di IndexedDB/`localStorage`, bukan di Cache Storage.
+- **Versi & pembaruan**: naikkan `VERSI_CACHE` di `sw.js` setiap aset shell berubah (mis. `skd-shell-v7`). Service Worker baru menunggu; halaman menampilkan `Versi baru aplikasi tersedia.` + tombol **Muat ulang untuk pembaruan**. Setelah diklik, halaman mengirim `SKIP_WAITING`, Service Worker baru aktif, menghapus cache versi lama, mengambil kendali, dan halaman dimuat ulang sekali.
 - **Status**: area `#status-offline` (`role="status"`, `aria-live="polite"`) menampilkan `Mode offline siap: aset aplikasi tersimpan di cache.` setelah instal pertama, `Kamu sedang offline...` saat event offline, dan peringatan bila pendaftaran gagal saat online.
 - **Keterbatasan**: kunjungan offline pertama tetap butuh satu kali pemuatan online agar cache terisi; cache hanya berisi aset statis; `file://` tidak memakai Service Worker.
 
@@ -147,13 +163,13 @@ Layar **Jurnal kesalahan** (dari beranda) mengurutkan entri dari `jumlahSalah` t
 
 ## Fitur saat ini
 
-- Latihan ujian mini: urut TWK → TIU → TKP, soal dan opsi diacak.
-- Timer mundur proporsional (timestamp absolut), berakhir otomatis saat habis.
+- Tryout SKD: 110 soal (30 TWK, 35 TIU, 45 TKP) urut TWK → TIU → TKP, soal dan opsi diacak, waktu tetap 100 menit.
+- Timer mundur berbasis timestamp absolut, berakhir otomatis saat habis.
 - Palet nomor soal: hijau = dijawab, kuning = ditandai ragu, garis tebal = soal aktif; klik untuk lompat.
 - Tombol tandai/batal tandai ragu per soal.
 - Navigasi Sebelumnya/Berikutnya, konfirmasi sebelum Selesai (menyebut jumlah soal kosong dan ragu).
 - **Sesi ujian persisten**: jawaban, soal ragu, posisi nomor, dan batas waktu disimpan di `localStorage` (`skd-sesi-aktif`). Refresh melanjutkan sesi; jika waktu sudah habis saat halaman ditutup, hasil langsung dihitung dan ditandai "Waktu habis".
-- Hasil per kategori + ringkasan jumlah dijawab/ragu + pembahasan status benar/salah/sebagian/kosong.
+- Hasil per kategori + total skor + ringkasan jumlah dijawab/ragu + pembahasan status benar/salah/sebagian/kosong.
 - Skor terakhir disimpan di `localStorage` (`skor-terakhir`).
 - Kelola bank soal: daftar soal + asal (bawaan/tambahan/ubah bawaan), tambah/ubah/hapus, impor/ekspor JSON tervalidasi.
 - Penjelasan cara penilaian di layar hasil, tombol **Hitung ulang hasil** untuk memverifikasi perhitungan.
@@ -178,6 +194,6 @@ Layar **Jurnal kesalahan** (dari beranda) mengurutkan entri dari `jumlahSalah` t
 - Form tambah/ubah memakai 5 opsi (A–E); impor JSON mendukung jumlah opsi ≥ 2.
 - Impor bersifat semua-atau-tidak-sama-sekali: satu soal rusak/duplikat menolak seluruh file.
 - Service Worker hanya aktif lewat http/https/localhost; di `file://` tidak ada cache/update terkelola, tetapi aplikasi tetap jalan offline dari file lokal. Cache hanya menyimpan app shell statis (bukan data pengguna).
-- Bank soal bawaan baru 8 soal contoh.
+- Bank soal bawaan berisi 110 soal orisinal buatan sendiri (30 TWK, 35 TIU, 45 TKP); kualitas dan cakupan materi belum divalidasi ahli.
 - Sesi tersimpan hanya satu (ujian aktif terakhir); membuka tab lain dengan sesi yang sama akan saling menimpa saat menyimpan.
 - Sesi ujian yang memakai soal tambahan akan diabaikan jika soal tambahan itu dihapus sebelum sesi selesai.

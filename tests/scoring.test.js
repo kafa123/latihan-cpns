@@ -153,15 +153,18 @@ uji("format detik ke m:ss", () => {
 const teksSoal = fs.readFileSync(path.join(__dirname, "..", "soal.js"), "utf8");
 const BANK_SOAL = new Function(teksSoal + "\nreturn BANK_SOAL;")();
 
-uji("soal.js asli: 8 soal valid tanpa masalah", () => {
+uji("soal.js asli: 110 soal valid tanpa masalah (30 TWK, 35 TIU, 45 TKP)", () => {
   const { daftar, masalah } = q.normalisasiBank(BANK_SOAL, cfg.kategori);
-  assert.strictEqual(daftar.length, 8);
+  assert.strictEqual(daftar.length, 110);
   assert.strictEqual(masalah.length, 0);
+  const hitung = { TWK: 0, TIU: 0, TKP: 0 };
+  daftar.forEach(s => hitung[s.kategori]++);
+  assert.deepStrictEqual(hitung, { TWK: 30, TIU: 35, TKP: 45 });
 });
 uji("normalisasi memberi id unik dan mempertahankan field asli", () => {
   const { daftar } = q.normalisasiBank(BANK_SOAL, cfg.kategori);
   const ids = new Set(daftar.map(s => s.id));
-  assert.strictEqual(ids.size, 8);
+  assert.strictEqual(ids.size, 110);
   daftar.forEach(s => {
     assert.ok(s.id && s.kategori && s.soal && Array.isArray(s.opsi) && s.bahas);
     if (s.kategori === "TKP") {

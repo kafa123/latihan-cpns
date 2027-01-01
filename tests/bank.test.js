@@ -169,7 +169,7 @@ uji("gabung: tambahan ber-ID sama menimpa bawaan, yang baru ditambahkan di belak
 });
 uji("buatIdBaru mencari nomor kosong", () => {
   assert.strictEqual(bankMod.buatIdBaru("TWK", ["TWK-001", "TWK-003"]), "TWK-002");
-  assert.strictEqual(bankMod.buatIdBaru("TIU", new Set(seed.map(s => s.id))), "TIU-004");
+  assert.strictEqual(bankMod.buatIdBaru("TIU", new Set(seed.map(s => s.id))), "TIU-036");
   assert.strictEqual(bankMod.buatIdBaru("TKP", []), "TKP-001");
 });
 
